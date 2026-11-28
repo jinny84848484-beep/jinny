@@ -94,3 +94,17 @@ first PASS is reused by exact input hash. Re-invocation cannot repeat paid work.
 4. 보류(`retry_hold`)는 게시 가능한 이슈가 0개일 때만 생긴다. 다음 날 실행은 영향 없이 새로 진행한다.
 
 끄는 법: `config.json`의 `auto_exclude_failed_story`, `daily_graphics_fallback`을 `false`로.
+
+## 08:00 KST Ojirap publication
+
+Regular Daily Shorts prepares the **following** Korea calendar day's two reviewed
+stories during the prior afternoon/evening. The runner sends a private upload
+with YouTube's 08:00 KST `publishAt` and verifies the exact channel, video and
+schedule by reading it back. This is a reservation, not a public video. At 08:00
+verify each stored `days[date].scheduled_uploads` ID separately on YouTube,
+including actual visibility; the later runner adds independently confirmed
+public results to `publications`. Record timeliness independently from the
+day's total. Never publish a past reservation immediately. The manual workflow
+mode `produce` remains a same-day recovery and cannot replace an already
+scheduled batch; use `schedule_tomorrow` only to start the existing next-day
+path under the same quality, concurrency, channel and spend controls.

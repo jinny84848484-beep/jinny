@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse, base64, datetime as dt, hashlib, io, json, os, re, sys
 import urllib.request, urllib.parse, urllib.error
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import pipeline as p
 import media_renderer
 import relevant_media
@@ -561,8 +562,11 @@ LEGACY_BATCH_HASHES=frozenset(['f81502789457d1318e399e80d75435585706874b59078f10
 
 def recent_topics(ledger):
     # Keep same-channel protection; an unknown legacy channel blocks both.
+    rows = list(ledger.get('publications', [])[-40:])
+    rows += [row for day in ledger.get('days', {}).values()
+             for row in day.get('scheduled_uploads', [])]
     return {(row.get('channel') or '*',row.get('topic_key','').strip().lower())
-            for row in ledger.get('publications',[])[-40:]}
+            for row in rows}
 
 
 def topic_is_recent(key,channel,recent):
@@ -786,7 +790,37 @@ def graphics_only_ojirap(job, library):
     return all(is_graphic(scene) for scene in job['scenes'])
 
 
-def upload(folder,job,token,*,private_test=False):
+SEOUL = ZoneInfo('Asia/Seoul')
+
+
+def morning_release(day):
+    return dt.datetime.combine(dt.date.fromisoformat(day), dt.time(8), tzinfo=SEOUL)
+
+
+def youtube_time(value):
+    return value.astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def read_youtube_time(value):
+    try:
+        parsed = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def read_scheduled_video(video_id, token, channel_id):
+    if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+        raise RuntimeError('Unexpected YouTube video ID; inspect Studio')
+    url = 'https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id='+video_id
+    items = http(url, headers={'Authorization':'Bearer '+token}).get('items', [])
+    if (len(items) != 1 or items[0].get('id') != video_id
+            or items[0].get('snippet', {}).get('channelId') != channel_id):
+        raise RuntimeError('YouTube readback did not match video and channel; inspect Studio')
+    return items[0]
+
+
+def upload(folder,job,token,*,private_test=False,publish_at=None):
     if news_publication_blocked(job):
         raise RuntimeError('Dongbang news publication retired by owner')
     if graphics_only_ojirap(job, p.read(p.ROOT/'assets/media-library.json',{})):
@@ -794,19 +828,60 @@ def upload(folder,job,token,*,private_test=False):
     metadata=p.read(folder/'upload-metadata.json');path=folder/'short.mp4';size=path.stat().st_size
     if private_test and not (job.get('channel')=='ojirap' and metadata['title'].startswith('[비공개 테스트] ')):
         raise RuntimeError('Private test must be a labeled Ojirap fixture')
-    visibility='private' if private_test else 'public'
+    if publish_at is not None:
+        if private_test or job.get('channel') != 'ojirap':
+            raise RuntimeError('Scheduled upload is only for production Ojirap')
+        if publish_at.tzinfo is None or publish_at <= p.now() + dt.timedelta(minutes=5):
+            raise RuntimeError('Scheduled release is not safely in the future; no upload')
+    visibility='private' if private_test or publish_at is not None else 'public'
     body={'snippet':{'title':metadata['title'],'description':metadata['description'],'categoryId':CATEGORIES[job['category']],'defaultLanguage':metadata['language']},'status':{'privacyStatus':visibility,'selfDeclaredMadeForKids':False,'containsSyntheticMedia':True}}
+    if publish_at is not None:body['status']['publishAt']=youtube_time(publish_at)
     req=urllib.request.Request('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Length':str(size),'X-Upload-Content-Type':'video/mp4'},method='POST')
     with urllib.request.urlopen(req,timeout=60) as r:session=r.headers['Location']
     parsed=urllib.parse.urlparse(session)
     if parsed.scheme!='https' or parsed.hostname not in {'www.googleapis.com','youtube.googleapis.com'}:raise RuntimeError('Unexpected upload host')
     # Do not persist or print the resumable session credential. A failed send remains pending.
+    if publish_at is not None and publish_at <= p.now()+dt.timedelta(minutes=5):
+        raise RuntimeError('Scheduled release window closed before sending video; no media sent')
     result=http(session,path.read_bytes(),{'Authorization':'Bearer '+token,'Content-Type':'video/mp4','Content-Length':str(size)},'PUT')
-    p.write(folder/'upload-receipt.json',{'video_id':result.get('id'),'channel_id':result.get('snippet',{}).get('channelId'),'privacy_status':result.get('status',{}).get('privacyStatus'),'received_at':p.now().isoformat()})
+    p.write(folder/'upload-receipt.json',{'video_id':result.get('id'),'channel_id':result.get('snippet',{}).get('channelId'),'privacy_status':result.get('status',{}).get('privacyStatus'),'publish_at':result.get('status',{}).get('publishAt'),'received_at':p.now().isoformat()})
     if result.get('snippet',{}).get('channelId')!=job['channel_id']:raise RuntimeError('Upload response channel mismatch')
     if (result.get('status',{}).get('privacyStatus')!=visibility or
             private_test and result.get('status',{}).get('publishAt')):raise RuntimeError('Unexpected upload visibility; inspect Studio')
+    if publish_at is not None:
+        if read_youtube_time(result.get('status',{}).get('publishAt')) != publish_at:
+            raise RuntimeError('YouTube insert schedule did not match requested time; inspect Studio')
+        status=read_scheduled_video(result.get('id'),token,job['channel_id']).get('status',{})
+        if status.get('privacyStatus')!='private' or read_youtube_time(status.get('publishAt'))!=publish_at:
+            raise RuntimeError('YouTube schedule readback did not match requested time; inspect Studio')
     return result['id']
+
+
+def reconcile_scheduled(ledger, sha, now):
+    done={row['video_id'] for row in ledger['publications']}
+    pending = [(day, row) for day, record in ledger['days'].items() if day <= now.date().isoformat()
+               for row in record.get('scheduled_uploads', [])
+               if row['video_id'] not in done and morning_release(day) <= now]
+    if not pending:return sha
+    token=youtube_token('ojirap')
+    channel_id=verify_channel('ojirap',token)
+    for day,row in pending:
+        video_id=row['video_id']
+        if video_id in done:continue
+        try:
+            video=read_scheduled_video(video_id,token,channel_id)
+        except RuntimeError:
+            print('::warning title=Ojirap schedule check::Video readback unavailable: '+video_id,flush=True)
+            continue
+        if video.get('status',{}).get('privacyStatus')!='public':continue
+        actual=read_youtube_time(video.get('snippet',{}).get('publishedAt'))
+        if actual is None or actual < morning_release(day) or actual > now:continue
+        ledger['publications'].append({**row,'at':actual.astimezone(SEOUL).isoformat(),'verified_at':now.isoformat()})
+        done.add(video_id)
+        sha=journal_put(ledger,sha)
+        print('Verified public Ojirap: '+row['url'],flush=True)
+    return sha
+
 
 def collect_metrics(ledger):
     """Public counts only; compare equal-age videos within each channel."""
@@ -828,14 +903,23 @@ def collect_metrics(ledger):
                 rows.append(row)
     p.write(p.ROOT/'runs'/observed.date().isoformat()/'metrics.json',{'rows':rows,'note':'Public counts only; retention, engaged views and revenue require YouTube Analytics. Compare within channel and similar video age.'})
 
-def produce(*, expected_day=None):
+def produce(*, expected_day=None, schedule_tomorrow=False):
     if os.environ.get('PUBLIC_UPLOADS_ENABLED')!='true':raise RuntimeError('Public production is not enabled')
     now=p.now()
-    day=now.date().isoformat()
+    if schedule_tomorrow and now.hour < 13:
+        print('Ojirap: outside previous-day scheduling window; no production opened.',flush=True)
+        return
+    day=(now.date()+dt.timedelta(days=int(schedule_tomorrow))).isoformat()
     if expected_day is not None and day != expected_day:
         raise RuntimeError('Recovery production date changed; reconcile before continuation')
     ledger,sha=journal_get();record=ledger['days'].get(day,{})
+    if schedule_tomorrow:
+        sha=reconcile_scheduled(ledger,sha,now)
     if record.get('status')=='complete':print('Daily batch already complete.');return
+    if record.get('scheduled_for') and not schedule_tomorrow:
+        raise RuntimeError('Scheduled batch must not be replaced by a same-day upload; reconcile YouTube first')
+    if schedule_tomorrow and record and record.get('scheduled_for')!=youtube_time(morning_release(day)):
+        raise RuntimeError('Existing target-date batch has a different delivery plan')
     if record.get('draft_429_recovery',{}).get('method')=='new_independently_observed_packet_old_topics_rejected':
         raise RuntimeError('Pinned new-packet recovery cannot resume through generic produce; reconcile explicitly')
     if record.get('retry_hold') or record.get('status')=='research_completed_unusable':
@@ -847,12 +931,18 @@ def produce(*, expected_day=None):
         print('Ojirap: before 05:00 KST; no new Daily Shorts batch opened for '+day,flush=True)
         return
     record=ledger['days'].setdefault(day,{})
+    if schedule_tomorrow:
+        record['scheduled_for']=youtube_time(morning_release(day))
+        print('Ojirap: preparing next-day 08:00 KST batch '+day,flush=True)
     if record.get('jobs'):p.assert_active_news_jobs(record['jobs'])
     preflight()
     # Public view counts are informational. A metrics API hiccup must not stop publishing.
     try:collect_metrics(ledger)
     except Exception as exc:print('Metrics skipped: '+str(exc)[:120],file=sys.stderr,flush=True)
     if not record.get('jobs'):
+        date_context = (' Intended release date is '+day+' at 08:00 Korea time. Use exact calendar dates '
+                        'for news events instead of today/yesterday and do not predict unverified updates.'
+                        if schedule_tomorrow else '')
         recent=recent_topics(ledger)
         # Owner order 2026-11-19: a work order issued the day before is followed first.
         directive,directive_sha=(None,None) if record.get('research_recovery') else owner_directive.load(day)
@@ -867,7 +957,7 @@ def produce(*, expected_day=None):
                 (research,evidence),sha=stage_checkpoint(ledger,sha,day,'research')
             else:
                 collection=p.collect();trends=p.read(collection['path'])
-                prompt='Today is '+p.now().isoformat()+'. Research two different recent Korean issues, for Ojirap Korean commentary only, using YouTube, public Instagram and Google Trends signals plus official/original reporting. Compare YouTube and Instagram signals separately with dated specific URLs; do not invent view counts, growth rates or trending rankings. If a platform signal is inaccessible or unverified, say so and prioritize verified news importance over unsupported popularity. Social posts identify interest, not factual proof or reuse permission. Public TikTok/Reels may identify a trend but are not proof or permission to reuse video. Do not research or prepare retired English-channel adaptations. Verify facts against at least two independent sources per story. Exclude recent topics: '+json.dumps(sorted(recent))+owner_directive.research_clause(directive)+'\nTrend candidates:\n'+json.dumps(trends,ensure_ascii=False)
+                prompt='Today is '+p.now().isoformat()+'.'+date_context+' Research two different recent Korean issues, for Ojirap Korean commentary only, using YouTube, public Instagram and Google Trends signals plus official/original reporting. Compare YouTube and Instagram signals separately with dated specific URLs; do not invent view counts, growth rates or trending rankings. If a platform signal is inaccessible or unverified, say so and prioritize verified news importance over unsupported popularity. Social posts identify interest, not factual proof or reuse permission. Public TikTok/Reels may identify a trend but are not proof or permission to reuse video. Do not research or prepare retired English-channel adaptations. Verify facts against at least two independent sources per story. Exclude recent topics: '+json.dumps(sorted(recent))+owner_directive.research_clause(directive)+'\nTrend candidates:\n'+json.dumps(trends,ensure_ascii=False)
                 rules=research_instructions(photo_only=True)
                 (research,evidence),sha=stage_checkpoint(ledger,sha,day,'research',request={'prompt':prompt,'instructions':rules},submit=lambda:openai(prompt,True,5000,instructions=rules,stage='research'))
             research_state={'sha':sha}
@@ -879,7 +969,7 @@ def produce(*, expected_day=None):
                 return result
             manifest=guarded_research_manifest(ledger,lambda:research_state['sha'],day,research,evidence,recent,allow_repair=True,repair_provider=repair_provider,second_repair_provider=second_repair_provider,photo_only=True)
             sha=research_state['sha']
-        prompt='Return JSON with jobs for '+day+'. Use ONLY the ready stories in this research manifest. For EACH of the TWO shared issue packets create one ojirap job, exactly two Korean-only jobs total with distinct date/channel/topic job IDs. Copy each topic_key, category, visual_queries and COMPLETE sources array (title/url only) exactly from its shared packet, in the same order. Use the shared verified facts consistently, for the Korean audience. Do not add unsourced background. Do not drop independent sources, invent URLs, use homepages, change story identity or cite facts beyond the packet. Scene source_indices refer to that exact packet bibliography. The pipeline deterministically preserves and checks those citations. Make the first spoken phrase a concise understandable hook that works as the single opening caption.'+owner_directive.draft_clause(directive)+'\nRESEARCH MANIFEST:\n'+json.dumps(manifest,ensure_ascii=False)
+        prompt='Return JSON with jobs for '+day+'.'+date_context+' Use ONLY the ready stories in this research manifest. For EACH of the TWO shared issue packets create one ojirap job, exactly two Korean-only jobs total with distinct date/channel/topic job IDs. Copy each topic_key, category, visual_queries and COMPLETE sources array (title/url only) exactly from its shared packet, in the same order. Use the shared verified facts consistently, for the Korean audience. Do not add unsourced background. Do not drop independent sources, invent URLs, use homepages, change story identity or cite facts beyond the packet. Scene source_indices refer to that exact packet bibliography. The pipeline deterministically preserves and checks those citations. Make the first spoken phrase a concise understandable hook that works as the single opening caption.'+owner_directive.draft_clause(directive)+'\nRESEARCH MANIFEST:\n'+json.dumps(manifest,ensure_ascii=False)
         (draft,_),sha=stage_checkpoint(ledger,sha,day,'draft',request={'prompt':prompt,'instructions':PROMPT},submit=lambda:openai(prompt,False,7500,stage='draft'))
         # At most six requests: research + optional one research repair + draft
         # + optional one length correction + two reviews. No provider retry loop.
@@ -894,7 +984,10 @@ def produce(*, expected_day=None):
             write_source_packets(record,jobs)
         sha=review_jobs(ledger,sha,day,jobs,photo_only=True)
         if record.get('status')=='complete':return
-    publish_reviewed(ledger,sha,day)
+    if schedule_tomorrow:
+        publish_reviewed(ledger,sha,day,publish_at=morning_release(day))
+    else:
+        publish_reviewed(ledger,sha,day)
 
 
 def media_matches_channel(media,job):
@@ -1258,18 +1351,23 @@ def assert_additional_day_budget(ledger, day, jobs):
         raise RuntimeError('Aggregate daily narration cap exceeded with additional production')
 
 
-def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None):
+def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=None):
     def stage(name):
         if stage_callback is not None:stage_callback(name)
     stage('publish_validation')
     assert_no_unresolved_additional(ledger)
     record=ledger['days'][day]
+    if record.get('scheduled_for') != (youtube_time(publish_at) if publish_at is not None else None):
+        raise RuntimeError('Batch scheduling plan mismatch; no upload')
+    if publish_at is not None and publish_at <= p.now()+dt.timedelta(minutes=5):
+        raise RuntimeError('Scheduled release is no longer safely in the future; no upload')
     jobs=record['jobs']
     library=p.read(p.ROOT/'assets/media-library.json',{});library.update(record.get('media',{}));p.write(p.ROOT/'assets/media-library.json',library)
     by_id={job['id']:job for job in jobs}
     if any(row.get('job_id') in by_id and (row.get('channel'),row.get('topic_key'))!=(by_id[row['job_id']]['channel'],by_id[row['job_id']]['topic_key']) for row in ledger.get('publications',[])):
         raise RuntimeError('Published job identity mismatch; reconcile before retrying')
-    prior={'publications':[row for row in ledger.get('publications',[]) if row.get('job_id') not in {job['id'] for job in jobs}]}
+    prior={'publications':[row for row in ledger.get('publications',[]) if row.get('job_id') not in by_id],
+           'days':{key:value for key,value in ledger['days'].items() if key != day}}
     validate_batch(jobs,day,recent_topics(prior),slots=slots)
     assert_additional_day_budget(ledger,day,jobs)
     excluded=[job for job in jobs if news_publication_blocked(job)]
@@ -1296,7 +1394,7 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None):
     stage('download')
     daily_graphics.ensure(jobs,library)
     download_media(jobs)
-    done={x['job_id'] for x in ledger['publications']}
+    done={x['job_id'] for x in ledger['publications']+record.get('scheduled_uploads',[])}
     for job in jobs:
         if job['id'] in done:continue
         stage('job_files')
@@ -1313,19 +1411,27 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None):
         stage('upload_marker')
         record['status']='upload_submitted';sha=journal_put(ledger,sha)
         stage('upload')
-        video_id=upload(folder,job,token)
-        ledger['publications'].append({'job_id':job['id'],'topic_key':job['topic_key'],'category':job['category'],'channel':job['channel'],'channel_id':job['channel_id'],'title':job['title'],'video_id':video_id,'url':'https://www.youtube.com/shorts/'+video_id,'at':p.now().isoformat(),'experiment':job.get('experiment',{})})
+        video_id=(upload(folder,job,token,publish_at=publish_at) if publish_at is not None
+                  else upload(folder,job,token))
+        row={'job_id':job['id'],'topic_key':job['topic_key'],'category':job['category'],'channel':job['channel'],'channel_id':job['channel_id'],'title':job['title'],'video_id':video_id,'url':'https://www.youtube.com/shorts/'+video_id,'at':p.now().isoformat(),'experiment':job.get('experiment',{})}
+        if publish_at is not None:
+            row['scheduled_for']=youtube_time(publish_at)
+            record.setdefault('scheduled_uploads',[]).append(row)
+        else:
+            ledger['publications'].append(row)
         stage('publication_marker')
-        record['status']='uploaded';sha=journal_put(ledger,sha)
-        print('Published '+job['channel']+': https://www.youtube.com/shorts/'+video_id,flush=True)
+        record['status']='scheduled' if publish_at is not None else 'uploaded'
+        sha=journal_put(ledger,sha)
+        print(('Scheduled for '+youtube_time(publish_at)+' ' if publish_at is not None else 'Published ')+job['channel']+': '+row['url'],flush=True)
     stage('completion_marker')
     record['status']='complete';record['completed_at']=p.now().isoformat();journal_put(ledger,sha)
 
 if __name__=='__main__':
-    a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','produce','stage_produce','expire_stale_additional']);args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','produce','schedule_tomorrow','stage_produce','expire_stale_additional']);args=a.parse_args()
     try:
         if args.mode=='preflight':preflight()
         elif args.mode=='produce':produce()
+        elif args.mode=='schedule_tomorrow':produce(schedule_tomorrow=True)
         elif args.mode=='expire_stale_additional':expire_stale_additional()
         else:
             from staged_runner import run_staged
