@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Preflight checks connections; produce publishes two Ojirap videos'
+        description: 'Preflight checks connections; produce is same-day recovery; schedule_tomorrow reserves next-day 08:00 KST'
         type: choice
-        options: [preflight, operator_preview_20261117, recover_json_input_20261117, recover_new_packet_20261117, recover_draft_429_20261117, produce, stage_produce, recover_saved_reviews, recover_research_manifest, recover_research_manifest_20261115, recover_research_manifest_20261116, clarify_date_20261115, recheck_editorial_policy, resume_reviewed, expire_stale_additional]
+        options: [preflight, operator_preview_20261117, recover_json_input_20261117, recover_new_packet_20261117, recover_draft_429_20261117, produce, schedule_tomorrow, stage_produce, recover_saved_reviews, recover_research_manifest, recover_research_manifest_20261115, recover_research_manifest_20261116, clarify_date_20261115, recheck_editorial_policy, resume_reviewed, expire_stale_additional]
         default: preflight
       expire_batch_id:
         description: expire_stale_additional only - batch id (e.g. 2026-11-07-extra-01)
@@ -32,13 +32,12 @@ on:
         type: string
         required: false
   schedule:
-    - cron: '7 20 * * *' # 05:07 KST early start: GitHub delays scheduled runs by hours; later runs exit once the day is complete
-    - cron: '7 22 * * *' # 07:07 KST, off the busy top of the hour
-    - cron: '37 1 * * *' # 10:37 KST backup; a completed day exits immediately
-    - cron: '17 3 * * *' # 12:17 KST backup (GitHub can delay or drop scheduled runs)
-    - cron: '47 5 * * *' # 14:47 KST backup
-    - cron: '17 8 * * *' # 17:17 KST backup
-    - cron: '47 10 * * *' # 19:47 KST last backup of the KST day
+    # Produce and reserve in the prior afternoon/evening; YouTube owns the 08:00 release.
+    - cron: '37 4 * * *' # 13:37 KST
+    - cron: '17 7 * * *' # 16:17 KST backup
+    - cron: '47 9 * * *' # 18:47 KST backup
+    - cron: '17 11 * * *' # 20:17 KST backup
+    - cron: '47 13 * * *' # 22:47 KST last backup
 permissions:
   contents: write
   actions: read
@@ -76,7 +75,7 @@ jobs:
           SHORTS_STATE_DIR: ${{ runner.temp }}/shorts-state
           IMAGEIO_FFMPEG_EXE: /usr/bin/ffmpeg
           STAGED_SENDER_PUBLIC_KEY: ${{ inputs.staged_sender_public_key }}
-          RUN_MODE: ${{ inputs.mode || 'produce' }}
+          RUN_MODE: ${{ inputs.mode || 'schedule_tomorrow' }}
           EXPIRE_BATCH_ID: ${{ inputs.expire_batch_id }}
           EXPIRE_RECORD_HASH: ${{ inputs.expire_record_hash }}
           EXPIRE_APPLY: ${{ inputs.expire_apply }}
