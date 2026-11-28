@@ -38,7 +38,7 @@ Evaluate corroboration across sources rather than treating every citation as a m
 # solely for inspecting archived records; live entry points reject retired jobs.
 SLOT_INSTRUCTIONS = """Choose TWO genuinely different current Korean issues for today's Ojirap channel only. Produce exactly two Korean-language jobs with channel ojirap, one per event. Never create an English adaptation or a job for the retired channel. Event diversity is required; category diversity is a preference. Allowed categories: technology, entertainment, sports, politics, science, culture, internet, society, business, film, music. If evidence is insufficient, report the limitation instead of inventing a story. """
 PROMPT = """Write original Korean personal commentary for 오늘의 오지랖 only. Exactly two jobs, one per verified issue packet. Use connected natural conversational speech, dry understated amusement, one personal opinion and a final punchline; not an anchor or robotic list. No fabricated quotes, allegations or facts. Distinguish confirmed facts, claims, uncertainty and opinion. Output JSON with jobs array. Each job has id (date plus ASCII slug), channel: ojirap, topic_key, category, title, description, sources array of {title,url}, visual_queries (two precise directly relevant real-photo search phrases), and five scenes with kind hook/fact/opinion/closing, headline, body, narration, source_indices. Optional scene.media is an existing approved asset ID string only. Headlines max 45 characters and bodies max 85. Target 280-340 total Korean narration characters including joining spaces; use pronounceable written-out numbers and names. opening_text must exactly equal the first spoken sentence, at most 25 Korean characters, preferably 12 or fewer. Use one synchronized caption layer, no duplicated headings. Require at least two independent sources including primary/original reporting, factual scene citations to specific article URLs, original paraphrases, and explicit archival dates. For Ojirap, licensed real photographs directly relevant to the reported topic may illustrate it even when they do not depict the exact named event or person. Examples include kimchi or cabbage for kimjang and game-related imagery for game news. Keep at least two distinct relevant photos, verified reuse licenses and visual editorial review. Use a visible archive/file-photo notice and explicit explanatory framing so related stock cannot be mistaken for the actual event, location, participant, named individual or product. Never identify a different person as the named subject, fabricate event footage, use unrelated decoration, or replace photos with original text graphics. Photo license provenance and factual news evidence remain separate. Never invent media URLs. Include experiment with hook_type and topic_category. """ + SLOT_INSTRUCTIONS + SEARCH_SAFETY + DAILY_PUBLICATION_SCOPE
-RESEARCH_PROMPT = """Research two different current Korean issues for Ojirap Korean personal commentary only. No English adaptation or foreign-audience research is needed. Respect recent-topic exclusions. Replace weak candidates within this one request until two ready story packets exist. Facts require at least two independently operated source domains including primary/official/original reporting. Browse actual articles, not just snippets; inaccessible pages and homepages cannot count as corroboration. Require reusable CC0/public-domain/CC BY real photographs directly relevant to each topic; exact-event photography is not required. For Ojirap, licensed real photographs directly relevant to the reported topic may illustrate it even when they do not depict the exact named event or person. Examples include kimchi or cabbage for kimjang and game-related imagery for game news. Keep at least two distinct relevant photos, verified reuse licenses and visual editorial review. Use a visible archive/file-photo notice and explicit explanatory framing so related stock cannot be mistaken for the actual event, location, participant, named individual or product. Never identify a different person as the named subject, fabricate event footage, use unrelated decoration, or replace photos with original text graphics. Photo license provenance and factual news evidence remain separate. Never invent URLs or claim unread pages were read. Return ONLY one JSON object with key stories, a TWO-element array of SHARED factual packets, not one entry per language. Each story has exactly: topic_key (stable ASCII canonical event slug), category, ready (boolean), summary (dated current event and essential verified context), verified_facts (array of {text,source_indices}), uncertainties (array of strings), visual_subject (the actual pictured subject and its honest illustrative relation to the news, not a false identification as the event/person), visual_queries (exactly two distinct English Commons search phrases: first the named subject or event; second a different directly related, visibly identifiable object, documented place, process, or same-class subject that honestly illustrates the story without implying it depicts the event. For example use a confirmed class of vessels, not a generic ocean; use documented local manufacturing or startup activity, not a generic boardroom. Omit event/date/license/site words from the second phrase; NO invented image URLs), sources (array of {title,url,role,accessed}). Source role is primary, original_reporting or independent_reporting. accessed is true ONLY for an actual article/document whose content you read during this request. Every source must support at least one verified_facts entry through source_indices. Keep image licensing evidence separate from factual sources: Wikimedia/Commons pages may never appear in sources. Independent reporting must corroborate this same event, not an unrelated article from a news domain. Use specific HTTPS article/document URLs, never homepages. At least one source must be primary or original_reporting, and at least one must be original_reporting or independent_reporting from an independent news/reporting organization. Two government background pages alone cannot verify a current news event. Preserve exact article URLs and attribution. Set ready false if material event facts or licensed directly relevant real photos remain unavailable; never invent readiness to fill two slots. No narrative report, scripts, jobs object, or Markdown. """ + SLOT_INSTRUCTIONS + SEARCH_SAFETY + DAILY_PUBLICATION_SCOPE
+RESEARCH_PROMPT = """Research two different current Korean issues for Ojirap Korean personal commentary only. No English adaptation or foreign-audience research is needed. Respect recent-topic exclusions. Replace weak candidates within this one request until two ready story packets exist. Facts require at least two independently operated source domains including primary/official/original reporting. Browse actual articles, not just snippets; inaccessible pages and homepages cannot count as corroboration. Require reusable CC0/public-domain/CC BY real photographs directly relevant to each topic; exact-event photography is not required. For Ojirap, licensed real photographs directly relevant to the reported topic may illustrate it even when they do not depict the exact named event or person. Examples include kimchi or cabbage for kimjang and game-related imagery for game news. Keep at least two distinct relevant photos, verified reuse licenses and visual editorial review. Use a visible archive/file-photo notice and explicit explanatory framing so related stock cannot be mistaken for the actual event, location, participant, named individual or product. Never identify a different person as the named subject, fabricate event footage, use unrelated decoration, or replace photos with original text graphics. Photo license provenance and factual news evidence remain separate. Never invent URLs or claim unread pages were read. Return ONLY one JSON object with key stories, a TWO-element array of SHARED factual packets, not one entry per language. Each story has exactly: topic_key (stable ASCII canonical event slug), category, ready (boolean), summary (dated current event and essential verified context), verified_facts (array of {text,source_indices}), uncertainties (array of strings), visual_subject (the actual pictured subject and its honest illustrative relation to the news, not a false identification as the event/person), visual_queries (exactly two distinct English Commons search phrases: first the named subject or event; second a different directly related, visibly identifiable object, documented place, process, or same-class subject that honestly illustrates the story without implying it depicts the event. For example use a confirmed class of vessels, not a generic ocean; use documented local manufacturing or startup activity, not a generic boardroom. Omit event/date/license/site words from the second phrase; NO invented image URLs), sources (array of {title,url,role,accessed}). Source role is primary, original_reporting or independent_reporting. accessed is true ONLY for an actual article/document whose content you read during this request. Every source must support at least one verified_facts entry through source_indices. Keep image licensing evidence separate from factual sources: Wikimedia/Commons pages may never appear in sources. Independent reporting must corroborate this same event, not an unrelated article from a news domain. Use specific HTTPS article/document URLs, never homepages. At least one source must be primary or original_reporting, and at least one must be original_reporting or independent_reporting from an independent news/reporting organization. Two government background pages alone cannot verify a current news event. Preserve exact article URLs and attribution. Set ready false if material event facts or licensed directly relevant real photos remain unavailable; never invent readiness to fill two slots. No narrative report, scripts, jobs object, channel field, or Markdown. Use at most six event fact sources; exclude social, search and trend links used only as discovery evidence. """ + "Allowed categories: " + ", ".join(CATEGORIES) + ". " + SEARCH_SAFETY + DAILY_PUBLICATION_SCOPE
 
 REVIEW_PROMPT = """Independently audit the supplied jobs and images against the requested editorial, language, topic diversity, factual and direct-media-relevance checks. Browse cited sources and visually inspect supplied images. Do not rewrite scripts, invent sources or images, or substitute a jobs JSON object. Return ONLY one JSON object with exactly status, issues and selection. status is PASS or FAIL. issues is an array of objects with exactly code, job_index and scene_index; indices are zero-based integers, or -1 for an issue applying to the whole batch/job. Allowed issue codes: """ + ', '.join(sorted(REVIEW_ISSUES-{'review_contract'})) + """. On PASS, issues must be empty and selection maps every supplied job ID to an array of approved image IDs, one per scene. On FAIL, give at least one issue and selection must be empty. Never mark PASS with any unresolved factual, speech, language or media concern. """ + SEARCH_SAFETY + SLOT_INSTRUCTIONS + REVIEW_CALIBRATION + DAILY_PUBLICATION_SCOPE
 
@@ -185,7 +185,7 @@ def parse_research_manifest(text,evidence,recent):
     manifest=json.loads(value)
     stories=manifest.get('stories') if isinstance(manifest,dict) else None
     if not isinstance(stories,list) or len(stories)!=2 or any(not isinstance(story,dict) for story in stories):raise ValueError('research_manifest_batch')
-    if any('channel' in story for story in stories):raise ValueError('research_manifest_shared_packet')
+    for story in stories:normalize_research_channel(story)
     if any(s.get('ready') is not True for s in stories):raise ValueError('research_manifest_unready')
     observed=observed_sources(evidence)
     keys=set()
@@ -230,11 +230,19 @@ def bind_observed_visual_pages(story,observed):
     except (ValueError,UnicodeError):pass
 
 
+def normalize_research_channel(story):
+    # A redundant exact marker for the only active channel is harmless
+    # metadata; unknown, retired or ambiguous scope still fails closed.
+    if 'channel' in story:
+        if story['channel']!='ojirap':raise ValueError('research_manifest_shared_packet')
+        del story['channel']
+
+
 def validate_research_story(story,observed,recent):
     """Every structural, source and readiness rule for ONE story packet."""
     if True:
         key=story.get('topic_key')
-        if 'channel' in story:raise ValueError('research_manifest_shared_packet')
+        normalize_research_channel(story)
         if not isinstance(key,str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{2,180}',key) or any(topic_is_recent(key,ch,recent) for ch in ('ojirap','korean')):raise ValueError('research_manifest_topics')
         if story.get('category') not in CATEGORIES or story.get('ready') is not True:raise ValueError('research_manifest_unready')
         if not all(isinstance(story.get(k),str) and story[k].strip() for k in ('summary','visual_subject')):raise ValueError('research_manifest_context')
@@ -322,7 +330,7 @@ def guarded_research_manifest(ledger,sha,day,text,evidence,recent,*,allow_repair
                 'Every rule still applies: at least two independently operated source domains, primary/original reporting, actually accessed article pages and specific article URLs. Prefer stories with a clear public record. '
                 'Do not reuse any of these events, even renamed: '+json.dumps(sorted(used))+'\nRecent topics excluded: '+json.dumps(sorted(recent))+'\nAlready kept (do not duplicate): '+json.dumps([s['summary'] for s in kept],ensure_ascii=False))
             try:
-                extra,extra_evidence=second_repair_provider(prompt2,True,6500,instructions=research_rules,stage='research_repair')
+                extra,extra_evidence=second_repair_provider(prompt2,True,6500,instructions=research_instructions(photo_only=photo_only,story_count=need),stage='research_repair')
                 evidence=list({s['url']:s for s in [*evidence,*extra_evidence] if isinstance(s,dict) and isinstance(s.get('url'),str)}.values())
                 kept=salvage_ready_stories([*texts,extra],evidence,recent,excluded=excluded)
             except CompletedResearchUnusable:pass
@@ -567,6 +575,26 @@ def recent_topics(ledger):
              for row in day.get('scheduled_uploads', [])]
     return {(row.get('channel') or '*',row.get('topic_key','').strip().lower())
             for row in rows}
+
+
+def recent_manual_topics(today, rows=None):
+    # Read-only companion evidence for owner-approved manual Studio rescue;
+    # it is never the Actions ledger and never creates an upload reservation.
+    if rows is None:
+        rows=p.read(p.ROOT/'records/ojirap-verified-manual-publications.json',[])
+    channel_id=p.cfg().get('channels',{}).get('ojirap',{}).get('channel_id')
+    if not channel_id or not isinstance(rows,list):return set()
+    known=set()
+    for row in rows:
+        try:
+            age=(today-dt.date.fromisoformat(row['day'])).days
+            key=row['topic_key']
+            if (not 0<=age<=7 or row['channel']!='ojirap' or row['channel_id']!=channel_id
+                    or not re.fullmatch(r'[A-Za-z0-9_-]{11}',row['video_id'])
+                    or not re.fullmatch(r'[a-z0-9][a-z0-9-]{2,180}',key)):continue
+        except (ValueError,KeyError,TypeError):continue
+        known.add(('ojirap',key))
+    return known
 
 
 def topic_is_recent(key,channel,recent):
@@ -943,7 +971,7 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
         date_context = (' Intended release date is '+day+' at 08:00 Korea time. Use exact calendar dates '
                         'for news events instead of today/yesterday and do not predict unverified updates.'
                         if schedule_tomorrow else '')
-        recent=recent_topics(ledger)
+        recent=recent_topics(ledger) | recent_manual_topics(now.date())
         # Owner order 2026-11-19: a work order issued the day before is followed first.
         directive,directive_sha=(None,None) if record.get('research_recovery') else owner_directive.load(day)
         if directive:
@@ -1062,10 +1090,17 @@ The later independent factual and visual checks remain mandatory.
 """
 
 
-def research_instructions(*, photo_only=False):
-    if photo_only:return RESEARCH_PROMPT+PHOTO_FIRST_RESEARCH_NOTE
-    if not daily_graphics.enabled():return RESEARCH_PROMPT
-    text=RESEARCH_PROMPT.replace(NO_GRAPHICS_CLAUSE,'').replace('Set ready false if material event facts or licensed directly relevant real photos remain unavailable','Set ready false if material event facts remain unavailable; missing photos alone never make a story unready').replace('Require reusable CC0/public-domain/CC BY real photographs directly relevant to each topic','Prefer reusable CC0/public-domain/CC BY real photographs directly relevant to each topic')
+def research_instructions(*, photo_only=False, story_count=2):
+    if story_count not in (1,2):raise ValueError('Unknown research story count')
+    base = RESEARCH_PROMPT
+    if story_count==1:
+        base=(base.replace('Research two different current Korean issues','Research one current Korean issue')
+              .replace('until two ready story packets exist','until one ready story packet exists')
+              .replace('a TWO-element array','a ONE-element array')
+              .replace('fill two slots','fill the slot'))
+    if photo_only:return base+PHOTO_FIRST_RESEARCH_NOTE
+    if not daily_graphics.enabled():return base
+    text=base.replace(NO_GRAPHICS_CLAUSE,'').replace('Set ready false if material event facts or licensed directly relevant real photos remain unavailable','Set ready false if material event facts remain unavailable; missing photos alone never make a story unready').replace('Require reusable CC0/public-domain/CC BY real photographs directly relevant to each topic','Prefer reusable CC0/public-domain/CC BY real photographs directly relevant to each topic')
     return text+GRAPHICS_RESEARCH_NOTE
 
 
