@@ -10978,8 +10978,18 @@
           "completed_at": "2026-11-29T08:13:56.302298+09:00"
         }
       },
-      "status": "research_repair_2_completed",
-      "active_stage": "research_repair_2"
+      "status": "research_validation_failed",
+      "active_stage": "research_repair_2",
+      "retry_hold": true,
+      "research_failures": [
+        {
+          "reason": "research_manifest_shared_packet",
+          "stage": "research_manifest",
+          "repair_attempted": true,
+          "salvaged_ready": 1,
+          "at": "2026-11-29T08:13:58.511622+09:00"
+        }
+      ]
     }
   },
   "publications": [
