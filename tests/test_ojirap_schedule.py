@@ -139,3 +139,35 @@ class ScheduledDelivery(unittest.TestCase):
                 self.assertEqual(len(record['scheduled_uploads']),count)
                 self.assertEqual(ledger['publications'],[])
                 self.assertEqual(len(record['publication_exclusions']),int(graphics_only))
+
+class ResearchPacketCompatibility(unittest.TestCase):
+    def test_exact_active_model_hint_is_ignored_but_any_other_scope_is_rejected(self):
+        for value in ('ojirap','korean','english',None,['ojirap']):
+            with self.subTest(channel=value):
+                story={'channel':value,'topic_key':'some-topic'}
+                if value=='ojirap':
+                    oj.normalize_research_channel(story)
+                    self.assertEqual(story,{'topic_key':'some-topic'})
+                else:
+                    with self.assertRaisesRegex(ValueError,'research_manifest_shared_packet'):
+                        oj.normalize_research_channel(story)
+
+    def test_research_not_confused_with_draft_or_second_slot_repair(self):
+        one=oj.research_instructions(photo_only=True,story_count=1)
+        two=oj.research_instructions(photo_only=True)
+        self.assertIn('a ONE-element array',one)
+        self.assertNotIn('a TWO-element array',one)
+        self.assertIn('a TWO-element array',two)
+        for prompt in (one,two):
+            self.assertNotIn('Produce exactly two Korean-language jobs',prompt)
+            self.assertIn('no narrative report, scripts, jobs object, channel field',prompt.lower())
+            self.assertIn('two distinct relevant real',prompt)
+
+    def test_manual_publication_dedup_is_exact_channel_and_bounded(self):
+        cid=oj.p.cfg()['channels']['ojirap']['channel_id']
+        row={'day':'2026-11-29','channel':'ojirap','channel_id':cid,
+             'topic_key':'test-real-event','video_id':'0123456789A'}
+        good=oj.recent_manual_topics(dt.date(2026,11,30),[row,{**row,'topic_key':'other-event','channel_id':'wrong'}])
+        self.assertEqual(good,{('ojirap','test-real-event')})
+        self.assertEqual(oj.recent_manual_topics(dt.date(2026,12,7),[row]),set())
+        self.assertEqual(oj.recent_manual_topics(dt.date(2026,11,28),[row]),set())

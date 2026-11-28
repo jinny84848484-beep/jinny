@@ -24,10 +24,14 @@ class CategorySlots(unittest.TestCase):
         c.validate_batch(list(reversed(batch())),'2026-11-05',set())
 
     def test_prompts_have_consistent_slots_and_language(self):
-        for prompt in [c.PROMPT,c.RESEARCH_PROMPT,c.REVIEW_PROMPT]:
+        for prompt in [c.PROMPT,c.REVIEW_PROMPT]:
             self.assertIn(c.SLOT_INSTRUCTIONS,prompt)
             self.assertNotIn('korean means ENGLISH',prompt)
             self.assertIn('ojirap',prompt)
+        self.assertNotIn(c.SLOT_INSTRUCTIONS,c.RESEARCH_PROMPT)
+        self.assertIn('Ojirap Korean personal commentary only',c.RESEARCH_PROMPT)
+        self.assertIn('TWO-element array',c.RESEARCH_PROMPT)
+        self.assertIn('channel field',c.RESEARCH_PROMPT)
         self.assertNotIn('100-110 total words',c.PROMPT)
         self.assertIn('280-340 total Korean narration characters',c.PROMPT)
 
