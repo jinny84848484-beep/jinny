@@ -17,12 +17,12 @@
       "unit": "밥숟가락"
     },
     {
-      "name": "일본식 백다시 육수 양념",
+      "name": "일본식 옅은색 육수 농축액",
       "amount": 2,
       "unit": "찻숟가락"
     },
     {
-      "name": "미림",
+      "name": "일본식 단맛 요리술",
       "amount": 1,
       "unit": "찻숟가락"
     },
@@ -32,9 +32,9 @@
       "unit": "찻숟가락"
     }
   ],
-  "korean_mart_note": "손질 단호박을 쓰면 편해요. 백다시와 미림은 마트 일본 식재료 코너에서 찾아보세요.",
+  "korean_mart_note": "손질 단호박을 쓰면 편해요. 일본식 육수 농축액과 단맛 나는 요리술은 마트 일본 식재료 코너에서 찾아보세요.",
   "allergens": [
-    "백다시 제품에 따라 생선·대두·밀이 들어 있으니 라벨을 확인하세요."
+    "육수 농축액 제품에 따라 생선·대두·밀이 들어 있으니 라벨을 확인하세요."
   ],
   "steps": [
     {
@@ -43,7 +43,7 @@
       "seconds": 0
     },
     {
-      "text": "물 30mL, 백다시 10mL, 미림 5mL, 설탕 계량 작은술 반을 섞어요. 전자레인지용 그릇에 단호박 껍질이 아래로 가게 담고 양념을 부어요.",
+      "text": "물 30mL, 육수 농축액 10mL, 일본식 단맛 요리술 5mL, 설탕 계량 작은술 반을 섞어요. 전자레인지용 그릇에 단호박 껍질이 아래로 가게 담고 양념을 부어요.",
       "appliance": "none",
       "seconds": 0
     },
@@ -72,7 +72,7 @@
       "1000": 168
     },
     "source": "https://recipe.rakuten.co.jp/recipe/1330051933/",
-    "basis": "1~2인분 원문(영상 2인분 반찬), 손질 단호박 150g·물 30mL·백다시 10mL·미림 5mL·설탕 계량 작은술 반. 원문 700W 4~4분 30초 중 시작값 4분.",
+    "basis": "1~2인분 원문(영상 2인분 반찬), 손질 단호박 150g·물 30mL·육수 농축액 10mL·일본식 단맛 요리술 5mL·설탕 계량 작은술 반. 원문 700W 4~4분 30초 중 시작값 4분.",
     "caveat": "1000W 168초는 4분 기준 환산 추정치예요. 기기에 따라 익은 정도를 확인하세요."
   },
   "sources": [
@@ -93,9 +93,9 @@
       "kind": "ingredients",
       "title": "준비할 재료",
       "body": "단호박 150g, 물 30mL",
-      "footer": "백다시 10mL·미림 5mL·설탕 ½작은술",
-      "narration": "손질 단호박 백오십 그램과 물 삼십 밀리리터. 백다시 십, 미림 오 밀리리터에 설탕은 작은술 반이에요.",
-      "english": "Kabocha, water, white dashi, mirin and half a teaspoon of sugar.",
+      "footer": "농축 육수 10mL·요리술 5mL·설탕 ½작은술",
+      "narration": "손질 단호박 백오십 그램과 물 삼십 밀리리터. 육수 농축액 십 밀리리터, 단맛 나는 요리술 오 밀리리터에 설탕은 작은술 반이에요.",
+      "english": "Kabocha, water, light-colored Japanese concentrated stock, sweet Japanese cooking wine and half a teaspoon of sugar.",
       "image_prompt": "Cutting board with kabocha and a few small unlabeled ceramic dishes with clear liquids and plain sugar, no text"
     },
     {
