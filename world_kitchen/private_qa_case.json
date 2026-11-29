@@ -1,8 +1,8 @@
 {
-  "dish": "전자레인지 단호박조림풍",
+  "dish": "일본식 단호박조림",
   "country": "일본",
-  "title": "전자레인지로 만드는 단호박조림풍",
-  "description": "일본 가정식 단호박조림에서 아이디어를 얻은 전자레인지 반찬입니다.\n분량과 가열은 전자레인지 조림풍 레시피를 따랐습니다. 냄비 조리는 소개 자료이며 이 영상의 방법이 아닙니다.\nAI로 만든 이미지와 음성을 사용했습니다.",
+  "title": "달큰한 일본식 단호박조림",
+  "description": "일본의 단호박 조림(카보차 니츠케)에서 가져온 전자레인지 간편 버전입니다.\n분량과 가열은 전자레인지용 레시피를 따랐고, 냄비 요리는 음식 소개에만 참고했습니다.\nAI로 만든 이미지와 음성을 사용했습니다.",
   "servings": 2,
   "appliance": "microwave",
   "ingredients": [
@@ -46,7 +46,7 @@
       "seconds": 210
     },
     {
-      "text": "뜨거운 김을 조심해 랩을 열고 익은 정도를 확인한 뒤 담아요.",
+      "text": "장갑을 끼고 그릇을 꺼낸 뒤, 뜨거운 김이 얼굴과 손을 향하지 않게 먼 쪽부터 랩을 천천히 열어요. 단호박이 부드럽게 익었는지 확인해요.",
       "appliance": "none",
       "seconds": 0
     }
@@ -75,8 +75,8 @@
   "scenes": [
     {
       "kind": "hero",
-      "title": "단호박조림풍",
-      "body": "일본 가정식에서 힌트를 얻었어요",
+      "title": "일본식 단호박조림",
+      "body": "전자레인지로 만드는 달큰한 반찬",
       "footer": "2인분",
       "narration": "일본 가정식에서 가져온 달큰한 단호박 반찬, 전자레인지로 만들어요.",
       "english": "Sweet Japanese-style simmered pumpkin, made in a microwave.",
@@ -111,10 +111,10 @@
     },
     {
       "kind": "finish",
-      "title": "달큰하게 완성",
-      "body": "뜨거운 김을 조심해요",
+      "title": "달큰한 단호박조림",
+      "body": "먼 쪽부터 랩을 열어요",
       "footer": "포슬한 단호박 한입",
-      "narration": "뜨거운 김에 조심해서 랩을 벗기면, 포슬하고 달큰한 단호박조림 완성이에요.",
+      "narration": "뜨거운 김이 얼굴에 닿지 않게 먼 쪽부터 랩을 천천히 벗겨요. 단호박이 부드러우면 완성이에요.",
       "english": "Watch out for steam; the tender glazed pumpkin is ready.",
       "image_prompt": "Macro food photograph of a fork gently separating a tender glazed piece of kabocha, warm natural daylight, no person or printed label, no text"
     }
