@@ -29,5 +29,11 @@
     "rejected_dishes": [
       "nacho cheese dip"
     ]
+  },
+  "2026-11-29": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261129",
+    "started_at": "2026-11-29T17:37:47.911868+09:00"
   }
 }
