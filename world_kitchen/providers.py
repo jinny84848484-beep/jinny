@@ -53,8 +53,13 @@ def openai_text(prompt, instructions, *, search):
 
 
 def openai_image(prompt, path):
-    body = {'model': os.environ.get('KITCHEN_IMAGE_MODEL', 'gpt-image-1'), 'prompt': prompt,
-            'size': '1024x1024', 'quality': 'medium', 'n': 1}
+    # The original gpt-image-1 model has been shut down. Keep an explicit size
+    # and quality, with one output and no automatic high-cost retry.
+    model = os.environ.get('KITCHEN_IMAGE_MODEL') or 'gpt-image-2.6-flare'
+    body = {'model': model, 'prompt': prompt, 'size': '1024x1024',
+            'quality': 'low' if model == 'gpt-image-2.6-flare' else 'medium', 'n': 1}
+    if model == 'gpt-image-2.6-flare':
+        body['complexity'] = 'low'
     data = http('https://api.openai.com/v1/images/generations', body,
                 {'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY']}, timeout=240)
     item = (data.get('data') or [{}])[0]
