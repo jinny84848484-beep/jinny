@@ -1,8 +1,8 @@
 {
-  "dish": "단호박 니모노",
+  "dish": "전자레인지 단호박조림풍",
   "country": "일본",
-  "title": "일본식 단호박조림, 전자레인지로 간단하게",
-  "description": "일본 가정식 단호박조림을 전자레인지로 간단하게 만드는 버전입니다.\n가열과 재료는 전자레인지용 레시피를 기준으로 했고, 냄비 조림 레시피는 음식 소개에만 참고했습니다.\nAI로 만든 이미지와 음성을 사용했습니다.",
+  "title": "전자레인지로 만드는 단호박조림풍",
+  "description": "일본 가정식 단호박조림에서 아이디어를 얻은 전자레인지 반찬입니다.\n분량과 가열은 전자레인지 조림풍 레시피를 따랐습니다. 냄비 조리는 소개 자료이며 이 영상의 방법이 아닙니다.\nAI로 만든 이미지와 음성을 사용했습니다.",
   "servings": 2,
   "appliance": "microwave",
   "ingredients": [
@@ -36,7 +36,7 @@
       "seconds": 0
     },
     {
-      "text": "물 2밥숟가락, 설탕과 소금 누룩 각 1찻숟가락을 섞어요.",
+      "text": "물 30mL(15mL 계량 큰술 2), 설탕과 소금 누룩 각 1찻숟가락을 섞어요.",
       "appliance": "none",
       "seconds": 0
     },
@@ -75,19 +75,19 @@
   "scenes": [
     {
       "kind": "hero",
-      "title": "단호박 니모노",
-      "body": "전자레인지로 만드는 일본식 단호박조림",
+      "title": "단호박조림풍",
+      "body": "일본 가정식에서 힌트를 얻었어요",
       "footer": "2인분",
-      "narration": "달큰한 일본식 단호박조림, 전자레인지로 간단하게 만들어요.",
+      "narration": "일본 가정식에서 가져온 달큰한 단호박 반찬, 전자레인지로 만들어요.",
       "english": "Sweet Japanese-style simmered pumpkin, made in a microwave.",
       "image_prompt": "Glazed bite-sized kabocha pumpkin pieces with dark green skin in a modest ivory ceramic dish on a home kitchen table, no text"
     },
     {
       "kind": "ingredients",
       "title": "준비할 재료",
-      "body": "단호박 150g, 물 2밥숟가락",
+      "body": "단호박 150g, 물 30mL",
       "footer": "설탕·소금 누룩 각 1찻숟가락",
-      "narration": "단호박 백오십 그램, 물은 밥숟가락으로 두 술, 설탕과 소금 누룩은 찻숟가락으로 하나씩 준비해요.",
+      "narration": "단호박 백오십 그램에 물 삼십 밀리리터를 계량해요. 설탕과 소금 누룩은 계량 작은술로 하나씩 준비해요.",
       "english": "Gather pumpkin, water, cane sugar and salted rice koji.",
       "image_prompt": "A cutting board with a piece of kabocha pumpkin, clear water, plain sugar and a small spoonful of pale salted rice koji, no text"
     },
