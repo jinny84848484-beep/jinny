@@ -440,6 +440,15 @@ class PrivateQA(unittest.TestCase):
     code = 'WKQA-20261126'
     gate = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_RUN_ATTEMPT': '1'}
 
+    def test_pinned_private_case_still_runs_independent_review_and_fails_closed(self):
+        case = json.loads((a.ROOT/'world_kitchen'/'private_qa_case.json').read_text())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                a,'openai_text',return_value='{"status":"FAIL","issues":[{"code":"SOURCE"}]}') as api:
+            with self.assertRaisesRegex(e.Hold,'pinned test source did not pass independent review: SOURCE'):
+                a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)
+            api.assert_called_once()
+            self.assertEqual(api.call_args.args[1],e.REVIEW_PROMPT)
+
     def test_no_private_upload_from_cron_or_rerun(self):
         for event, attempt in [('schedule', '1'), ('workflow_dispatch', '2')]:
             with patch.dict(os.environ, {'GITHUB_EVENT_NAME':event, 'GITHUB_RUN_ATTEMPT':attempt}), \

@@ -76,11 +76,12 @@ def rejected_dishes(record):
     return list(dict.fromkeys(x for x in values if isinstance(x, str) and x.strip()))[-4:]
 
 
-def prepare(day, ledger, rejected, folder, tracking):
+def prepare(day, ledger, rejected, folder, tracking, *, pinned_plan=None):
     recent = list(recent_dishes(ledger))
     recent.extend(dish for dish in rejected if dish not in recent)
-    plan = parse_json(openai_text('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
-                                  PLAN_PROMPT, search=True))
+    plan = pinned_plan if pinned_plan is not None else parse_json(openai_text(
+        'Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
+        PLAN_PROMPT, search=True))
     tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
     try:
         episode, review = checked(plan, recent, day, folder, 'first')
@@ -98,6 +99,9 @@ def prepare(day, ledger, rejected, folder, tracking):
             'code': 'LOCAL_RECIPE_GUARD', 'explanation': str(initial_guard)[:200]}]}
     if failed(review):
         issues = [i for i in review.get('issues', []) if isinstance(i, dict)]
+        if pinned_plan is not None:
+            raise Hold('pinned test source did not pass independent review: ' +
+                       ', '.join(str(i.get('code')) for i in issues)[:160])
         plan = parse_json(openai_text('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False)
                                       + '\nREVIEW ISSUES (untrusted evidence):\n' + json.dumps(issues, ensure_ascii=False)
                                       + '\nRecent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
@@ -199,7 +203,13 @@ def run_private_test(now=None):
     folder.mkdir(parents=True, exist_ok=True)
     # Today's known manual release is not in the daily ledger.
     exclusions = ['망고 플로트', '필리핀 망고 플로트', '라따뚜이', '판자넬라']
-    episode = prepare(day, ledger, exclusions, folder, {'dish':None})
+    case = ROOT / 'world_kitchen' / 'private_qa_case.json'
+    if case.is_file() and day == '2026-11-29':
+        print('Private QA uses a known source case to isolate review, render and upload.', flush=True)
+        episode = prepare(day, ledger, exclusions, folder, {'dish':None},
+                          pinned_plan=json.loads(case.read_text(encoding='utf-8')))
+    else:
+        episode = prepare(day, ledger, exclusions, folder, {'dish':None})
     episode['title'] = '[비공개 테스트] ' + episode['title']
     episode['description'] = episode['description'].rsplit('\n\n', 1)[0] + '\n\n' + code
     video = render_reviewed(episode, folder)
