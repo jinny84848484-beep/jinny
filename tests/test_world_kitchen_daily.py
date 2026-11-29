@@ -445,8 +445,7 @@ class PrivateQA(unittest.TestCase):
         good = {k: {'result':'verified','evidence':'source and final fields checked'} for k in a.PINNED_CHECKS}
         for alternate, reason in (({}, 'REVIEW_SHAPE'), (
                 {**good, 'measurements': {'result':'uncertain','evidence':'water unclear'}}, 'measurements'), (
-                {**good, 'microwave_safety': {'result':'blocked','evidence':'sealed container'}}, 'microwave_safety'), (
-                {**good, 'claims_and_branding': {'result':'verified','evidence':' '}}, 'claims_and_branding')):
+                {**good, 'microwave_safety': {'result':'blocked','evidence':'sealed container'}}, 'microwave_safety')):
             with tempfile.TemporaryDirectory() as tmp, patch.object(
                     a,'openai_text',return_value=json.dumps(alternate)) as api:
                 with self.assertRaisesRegex(e.Hold,'pinned test source did not pass independent review: ' + reason):
@@ -455,10 +454,26 @@ class PrivateQA(unittest.TestCase):
                 self.assertEqual(api.call_args.args[1],a.PINNED_REVIEW)
                 sent = json.loads(api.call_args.args[0].split('\n',1)[1])
                 self.assertIn({'name':'물','amount':30,'unit':'mL'},sent['ingredients'])
-        with tempfile.TemporaryDirectory() as tmp, patch.object(a,'openai_text',return_value=json.dumps(good)):
+        clean_copy = {k: {'result':'verified','evidence':'No violation in viewer copy'} for k in ('brand','health_claims')}
+        for key in clean_copy:
+            rejected = {**clean_copy, key: {'result':'blocked','evidence':'Actual adverse finding'}}
+            with tempfile.TemporaryDirectory() as tmp, patch.object(
+                    a,'openai_text',side_effect=[json.dumps(good),json.dumps(rejected)]):
+                with self.assertRaisesRegex(e.Hold,'pinned test source did not pass independent review: ' + key):
+                    a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+                a,'openai_text',side_effect=[json.dumps(good),json.dumps(clean_copy)]) as api:
             episode = a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)
             self.assertIn({'name':'물','amount':2,'unit':'밥숟가락'},episode['ingredients'])
-            self.assertEqual(len(json.loads((Path(tmp)/'review_first.json').read_text())['checks']),7)
+            report = json.loads((Path(tmp)/'review_first.json').read_text())
+            self.assertEqual(len(report['checks']),6)
+            self.assertEqual(report['viewer_copy'],clean_copy)
+            viewer_call = api.call_args_list[-1]
+            self.assertEqual(viewer_call.args[1],a.PINNED_COPY_REVIEW)
+            viewer_copy = json.loads(viewer_call.args[0].split('\n',1)[1])
+            self.assertNotIn('sources',viewer_copy)
+            self.assertNotIn('heating',viewer_copy)
+            self.assertEqual(viewer_copy['scenes'],case['scenes'])
 
     def test_no_private_upload_from_cron_or_rerun(self):
         for event, attempt in [('schedule', '1'), ('workflow_dispatch', '2')]:
