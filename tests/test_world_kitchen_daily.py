@@ -442,12 +442,23 @@ class PrivateQA(unittest.TestCase):
 
     def test_pinned_private_case_still_runs_independent_review_and_fails_closed(self):
         case = json.loads((a.ROOT/'world_kitchen'/'private_qa_case.json').read_text())
-        with tempfile.TemporaryDirectory() as tmp, patch.object(
-                a,'openai_text',return_value='{"status":"FAIL","issues":[{"code":"SOURCE"}]}') as api:
-            with self.assertRaisesRegex(e.Hold,'pinned test source did not pass independent review: SOURCE'):
-                a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)
-            api.assert_called_once()
-            self.assertEqual(api.call_args.args[1],e.REVIEW_PROMPT)
+        good = {k: {'result':'verified','evidence':'source and final fields checked'} for k in a.PINNED_CHECKS}
+        for alternate, reason in (({}, 'REVIEW_SHAPE'), (
+                {**good, 'measurements': {'result':'uncertain','evidence':'water unclear'}}, 'measurements'), (
+                {**good, 'microwave_safety': {'result':'blocked','evidence':'sealed container'}}, 'microwave_safety'), (
+                {**good, 'claims_and_branding': {'result':'verified','evidence':' '}}, 'claims_and_branding')):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(
+                    a,'openai_text',return_value=json.dumps(alternate)) as api:
+                with self.assertRaisesRegex(e.Hold,'pinned test source did not pass independent review: ' + reason):
+                    a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)
+                api.assert_called_once()
+                self.assertEqual(api.call_args.args[1],a.PINNED_REVIEW)
+                sent = json.loads(api.call_args.args[0].split('\n',1)[1])
+                self.assertIn({'name':'물','amount':30,'unit':'mL'},sent['ingredients'])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a,'openai_text',return_value=json.dumps(good)):
+            episode = a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)
+            self.assertIn({'name':'물','amount':2,'unit':'밥숟가락'},episode['ingredients'])
+            self.assertEqual(len(json.loads((Path(tmp)/'review_first.json').read_text())['checks']),7)
 
     def test_no_private_upload_from_cron_or_rerun(self):
         for event, attempt in [('schedule', '1'), ('workflow_dispatch', '2')]:
