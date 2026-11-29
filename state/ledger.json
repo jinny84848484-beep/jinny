@@ -11049,9 +11049,503 @@
           "completed_at": "2026-11-29T17:04:05.840132+09:00"
         }
       },
-      "status": "editorial_review_1_completed",
+      "status": "reviewed",
       "active_stage": "editorial_review_1",
-      "review_input_hash": "b5326aa24afb69b426da29fc33b349c9602ed0e1c24035f129e1b7949f1c72ec"
+      "review_input_hash": "b5326aa24afb69b426da29fc33b349c9602ed0e1c24035f129e1b7949f1c72ec",
+      "editorial_exclusions": [],
+      "retry_hold": false,
+      "jobs": [
+        {
+          "id": "2026-11-30-korean-roadkill-tmap-reporting-pilot",
+          "channel": "ojirap",
+          "topic_key": "korean-roadkill-tmap-reporting-pilot-2026-11-29",
+          "category": "society",
+          "title": "티맵 로드킬 신고, 고속도로 시범운영",
+          "description": "2026년 11월 29일 발표 기준, 11월 30일부터 전국 고속도로에서 티맵 기반 로드킬 간편신고·신속처리 서비스가 시범 운영된다. 자동 위치·시각 전송이 핵심이지만 첫날 성과는 아직 미확인이다.",
+          "sources": [
+            {
+              "title": "동물 찻길 사고, 티맵으로 간편하게 신고 - 대한민국 정책브리핑",
+              "url": "https://m.korea.kr/briefing/pressReleaseView.do?gubun=pressRelease&newsId=156791277&pageIndex=1&repCode=",
+              "checked_at": "2026-11-29T17:04:07.167607+09:00"
+            },
+            {
+              "title": "고속도로 로드킬, 티맵으로 신고…30일부터 시범 운영 - 뉴시스",
+              "url": "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261129_0003887456",
+              "checked_at": "2026-11-29T17:04:07.167607+09:00"
+            },
+            {
+              "title": "\"고속도로서 '로드킬' 동물 사체 보면 내비로 신고하세요\" - 연합뉴스",
+              "url": "https://www.yna.co.kr/view/AKR20261128048300530",
+              "checked_at": "2026-11-29T17:04:07.167607+09:00"
+            }
+          ],
+          "visual_queries": [
+            "Korean wild animals crossing traffic sign",
+            "South Korea expressway tollgate"
+          ],
+          "hook_type": "dry",
+          "topic_category": "public-service",
+          "opening_text": "이제 티맵이 부른다.",
+          "scenes": [
+            {
+              "kind": "hook",
+              "headline": "이제 티맵이 부른다",
+              "body": "파일사진 표기 필수, 실제 신고 장면 아님",
+              "narration": "이제 티맵이 부른다.",
+              "source_indices": [],
+              "media": "commons-150971852-ab4ac467"
+            },
+            {
+              "kind": "fact",
+              "headline": "십일월 삼십일부터 시범",
+              "body": "2026년 11월 29일 발표, 전국 고속도로 대상",
+              "narration": "기후에너지환경부는 이천이십육년 십일월 이십구일, 십일월 삼십일부터 전국 고속도로에서 티맵 기반 로드킬 간편신고를 시범 운영한다고 밝혔어요.",
+              "source_indices": [
+                0,
+                1,
+                2
+              ],
+              "media": "commons-145158976-ab4ac467"
+            },
+            {
+              "kind": "fact",
+              "headline": "위치와 시각이 자동 전송",
+              "body": "티맵 소셜 제보의 로드킬 항목 활용",
+              "narration": "국립생태원과 한국도로공사, 티맵모빌리티가 함께하고, 티맵 소셜 제보에서 로드킬을 고르면 위치와 시각이 자동 전송되도록 설계됐다고 합니다.",
+              "source_indices": [
+                0,
+                1
+              ],
+              "media": "commons-145158928-ab4ac467"
+            },
+            {
+              "kind": "opinion",
+              "headline": "좋은 건 속도보다 연결",
+              "body": "첫날 성과는 아직 확인되지 않음",
+              "narration": "현장 처리 결과는 도로공사 앱으로 다시 넘긴다는데, 제 생각엔 기술 자랑보다 신고와 출동이 한 줄로 붙는 점이 더 실용적이에요. 다만 첫날 성과는 아직 미확인이고요.",
+              "source_indices": [
+                0,
+                1
+              ],
+              "media": "commons-145158961-ab4ac467"
+            },
+            {
+              "kind": "closing",
+              "headline": "도로 위 제보도 덜 헤매길",
+              "body": "확대 계획은 시범 운영 결과에 달림",
+              "narration": "정부는 결과를 보고 국도와 지방도로 확대를 계획한다고 했습니다. 길 안내가 막히지 말라더니, 이제 신고도 덜 헤매라는 뜻인가 봅니다.",
+              "source_indices": [
+                0,
+                1,
+                2
+              ],
+              "media": "commons-150971852-ab4ac467"
+            }
+          ],
+          "format_version": "paired-korean-issues-v1",
+          "fact_packet": {
+            "topic_key": "korean-roadkill-tmap-reporting-pilot-2026-11-29",
+            "category": "society",
+            "summary": "기후에너지환경부가 2026년 11월 29일, 11월 30일부터 전국 고속도로에서 티맵 기반 동물 찻길 사고(로드킬) 간편신고·신속처리 서비스를 시범 운영한다고 발표했다. 국립생태원·한국도로공사·티맵모빌리티가 함께 참여하는 민관 협력 사업으로, 신고 위치와 시각이 자동 전송되는 방식이 핵심이다.",
+            "verified_facts": [
+              {
+                "text": "기후에너지환경부는 2026년 11월 29일 보도자료에서 11월 30일부터 전국 고속도로에서 '내비게이션 기반 동물 찻길 사고(로드킬) 간편신고·신속처리 서비스'를 시범 운영한다고 밝혔다.",
+                "source_indices": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              {
+                "text": "이 서비스는 국립생태원, 한국도로공사, 티맵모빌리티와 함께 추진하는 민관 협력 사업이다.",
+                "source_indices": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              {
+                "text": "티맵의 '소셜 제보' 기능에서 '로드킬' 항목을 선택하면 신고 위치와 일시가 로드킬 정보시스템으로 자동 전송되도록 설계됐다.",
+                "source_indices": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "text": "국립생태원은 접수된 위치 정보를 분석해 해당 도로 관리기관에 전달하고, 한국도로공사 관할 지사는 현장 조사용 앱 '굿로드'로 알림을 받아 출동·처리한 뒤 결과를 앱으로 전송한다.",
+                "source_indices": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "text": "정부는 고속도로 시범 운영 결과를 바탕으로 국도와 지방도로까지 서비스를 확대할 계획이라고 밝혔다.",
+                "source_indices": [
+                  0,
+                  1,
+                  2
+                ]
+              }
+            ],
+            "uncertainties": [
+              "시범 운영 첫날 이후 실제 신고 건수나 처리 속도 성과는 이번 조사 시점에서는 확인되지 않았다.",
+              "기사와 보도자료는 서비스 개시 계획을 확인해주지만, 장기 확대 일정은 후속 운영 결과에 따라 달라질 수 있다."
+            ],
+            "sources": [
+              {
+                "title": "동물 찻길 사고, 티맵으로 간편하게 신고 - 대한민국 정책브리핑",
+                "url": "https://m.korea.kr/briefing/pressReleaseView.do?gubun=pressRelease&newsId=156791277&pageIndex=1&repCode=",
+                "role": "primary",
+                "accessed": true
+              },
+              {
+                "title": "고속도로 로드킬, 티맵으로 신고…30일부터 시범 운영 - 뉴시스",
+                "url": "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261129_0003887456",
+                "role": "independent_reporting",
+                "accessed": true
+              },
+              {
+                "title": "\"고속도로서 '로드킬' 동물 사체 보면 내비로 신고하세요\" - 연합뉴스",
+                "url": "https://www.yna.co.kr/view/AKR20261128048300530",
+                "role": "original_reporting",
+                "accessed": true
+              }
+            ]
+          },
+          "fact_packet_hash": "ef4538435b2cf0d49afe8791adc9e42b09f867d0238d2be6ec80383871217b72",
+          "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
+          "editorial_status": "verified",
+          "verified_at": "2026-11-29T17:04:07.167607+09:00"
+        },
+        {
+          "id": "2026-11-30-richbeam-subcontract-sauce-ftc-order",
+          "channel": "ojirap",
+          "topic_key": "richbeam-subcontract-sauce-ftc-order-2026-11-29",
+          "category": "business",
+          "title": "리치빔 하도급 제재, 소스보다 서류",
+          "description": "2026년 11월 29일 공정거래위원회 발표 기준, 리치빔에 하도급법 위반 시정명령이 내려졌다. 서면 미발급, 일부 수령 거부, 대금 및 지연이자 미지급이 확인됐다고 보도됐다.",
+          "sources": [
+            {
+              "title": "(주)리치빔의 불공정하도급거래행위 제재",
+              "url": "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156791272&pWise=sub&pWiseSub=C2",
+              "checked_at": "2026-11-29T17:04:07.167796+09:00"
+            },
+            {
+              "title": "치킨소스 주문하고 수령 거부…'피나치공' 리치빔에 공정위 제재",
+              "url": "https://nwww.newsis.com/view/NISX20261129_0003887486",
+              "checked_at": "2026-11-29T17:04:07.167796+09:00"
+            },
+            {
+              "title": "피자나라치킨공주, 소스 제조대금 늑장 지급…공정위 제재",
+              "url": "https://www.yna.co.kr/amp/view/AKR20261127073000002",
+              "checked_at": "2026-11-29T17:04:07.167796+09:00"
+            }
+          ],
+          "visual_queries": [
+            "Pizza Nara Chicken Gongju",
+            "Korean fried chicken sauce"
+          ],
+          "hook_type": "wry",
+          "topic_category": "fair-trade",
+          "opening_text": "소스보다 서류가 문제였죠.",
+          "scenes": [
+            {
+              "kind": "hook",
+              "headline": "소스보다 서류가 문제",
+              "body": "자료사진 표기 필수, 실제 거래 현장 아님",
+              "narration": "소스보다 서류가 문제였죠.",
+              "source_indices": [],
+              "media": "commons-145129554-a86c4111"
+            },
+            {
+              "kind": "fact",
+              "headline": "공정위, 시정명령 발표",
+              "body": "2026년 11월 29일 공개된 제재 내용",
+              "narration": "공정거래위원회는 이천이십육년 십일월 이십구일, 리치빔의 하도급법 위반에 재발방지명령과 미지급 지연이자 지급명령 등을 부과하기로 했다고 밝혔습니다.",
+              "source_indices": [
+                0,
+                1,
+                2
+              ],
+              "media": "commons-4218299-a86c4111"
+            },
+            {
+              "kind": "fact",
+              "headline": "양념치킨 소스 위탁 과정",
+              "body": "2023년 3월부터 7월까지 2963박스",
+              "narration": "보도에 따르면 사안은 피자나라치킨공주 제품에 쓰는 양념치킨 소스 제조 위탁 과정이고, 이천이십삼년 삼월부터 칠월까지 총 이천구백육십삼박스가 대상이었습니다.",
+              "source_indices": [
+                1,
+                2
+              ],
+              "media": "commons-88698268-a86c4111"
+            },
+            {
+              "kind": "opinion",
+              "headline": "전화 주문의 끝은 종종 길다",
+              "body": "서면 미발급·수령 거부·지연지급 쟁점",
+              "narration": "전화와 카카오톡으로 수량과 날짜를 전달하고 법정 서면은 제때 안 냈고, 일부는 수령 거부, 대금과 지연이자도 늦었다는 게 공정위 판단이에요. 제 생각엔 간편함이 꼭 면책은 아니더라고요.",
+              "source_indices": [
+                1,
+                2
+              ],
+              "media": "commons-145129554-a86c4111"
+            },
+            {
+              "kind": "closing",
+              "headline": "소스는 졸여도 대금은 말고",
+              "body": "지연이자 369만3000원도 지급 명령",
+              "narration": "수령분 대금 구천삼십사만오천원은 육십일을 넘겨 지급됐고 지연이자 삼백육십구만삼천원도 미지급으로 적시됐습니다. 소스는 졸여도 대금까지 졸이면 곤란하죠.",
+              "source_indices": [
+                1,
+                2
+              ],
+              "media": "commons-4218299-a86c4111"
+            }
+          ],
+          "format_version": "paired-korean-issues-v1",
+          "fact_packet": {
+            "topic_key": "richbeam-subcontract-sauce-ftc-order-2026-11-29",
+            "category": "business",
+            "summary": "2026년 11월 29일 공정거래위원회는 '피자나라치킨공주' 운영사 리치빔의 하도급법 위반에 대해 시정명령을 부과했다고 발표했다. 법정 서면 미발급, 일부 소스 수령 거부, 하도급대금 지연지급과 지연이자 미지급이 핵심 쟁점으로 확인됐다.",
+            "verified_facts": [
+              {
+                "text": "공정거래위원회는 2026년 11월 29일 리치빔의 하도급법 위반 행위에 대해 재발방지명령과 미지급 지연이자 지급명령 등 시정명령을 부과하기로 했다고 밝혔다.",
+                "source_indices": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              {
+                "text": "사안은 '피자나라치킨공주' 제품에 사용하는 양념치킨 소스 제조 위탁 과정에서 발생했으며, 리치빔은 2023년 3월부터 7월까지 총 2963박스의 제조를 위탁했다.",
+                "source_indices": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "text": "리치빔은 전화와 카카오톡 메시지로 납품 수량과 날짜를 전달했지만, 수급사업자가 작업에 착수하기 전에 발급해야 하는 법정 서면을 발급하지 않은 것으로 보도됐다.",
+                "source_indices": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "text": "리치빔은 2023년 7월 주문한 300박스 가운데 163박스만 납품받고 나머지 137박스의 수령을 거부한 것으로 전해졌다.",
+                "source_indices": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "text": "공정위 판단에 따르면 리치빔은 2023년 4월부터 7월까지 수령한 2713박스의 하도급대금 9034만5000원을 수령일부터 60일을 넘겨 지급했고, 이에 따른 지연이자 369만3000원도 지급하지 않았다.",
+                "source_indices": [
+                  1,
+                  2
+                ]
+              }
+            ],
+            "uncertainties": [],
+            "sources": [
+              {
+                "title": "(주)리치빔의 불공정하도급거래행위 제재",
+                "url": "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156791272&pWise=sub&pWiseSub=C2",
+                "role": "primary",
+                "accessed": true
+              },
+              {
+                "title": "치킨소스 주문하고 수령 거부…'피나치공' 리치빔에 공정위 제재",
+                "url": "https://nwww.newsis.com/view/NISX20261129_0003887486",
+                "role": "original_reporting",
+                "accessed": true
+              },
+              {
+                "title": "피자나라치킨공주, 소스 제조대금 늑장 지급…공정위 제재",
+                "url": "https://www.yna.co.kr/amp/view/AKR20261127073000002",
+                "role": "independent_reporting",
+                "accessed": true
+              }
+            ]
+          },
+          "fact_packet_hash": "98036178cad304532ee345557675cff49623a2e10372dc99ce35c2271ba93059",
+          "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
+          "editorial_status": "verified",
+          "verified_at": "2026-11-29T17:04:07.167796+09:00"
+        }
+      ],
+      "media": {
+        "commons-145158976-ab4ac467": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/a/a8/Korea_Expressway_tollgate_ic.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "source": "https://commons.wikimedia.org/wiki/File:Korea_Expressway_tollgate_ic.jpg",
+          "path": "assets/commons-145158976-ab4ac467.jpg",
+          "media_type": "image",
+          "credit": "Hankook12 / Wikimedia Commons",
+          "license": "CC0",
+          "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "notice": "자료화면 · 실제 현장 아님",
+          "description": "Korean highway Expressway in South Korea",
+          "capture_date": "2024-02-09",
+          "title": "File:Korea Expressway tollgate ic.jpg",
+          "topic_key": "korean-roadkill-tmap-reporting-pilot-2026-11-29",
+          "channel": "ojirap",
+          "relevance_verified": true,
+          "checked_at": "2026-11-29T17:03:47.840477+09:00",
+          "illustrative_only": true,
+          "disclaimer": "관련 실사 자료화면입니다. 보도된 사건의 실제 현장이나 당사자를 보여주는 사진이 아닙니다."
+        },
+        "commons-145158928-ab4ac467": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/b/b9/Korean_highway_Okcheon_IC_tollgate_Expressway_in_South_Korea.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "source": "https://commons.wikimedia.org/wiki/File:Korean_highway_Okcheon_IC_tollgate_Expressway_in_South_Korea.jpg",
+          "path": "assets/commons-145158928-ab4ac467.jpg",
+          "media_type": "image",
+          "credit": "Hankook12 / Wikimedia Commons",
+          "license": "CC0",
+          "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "notice": "자료화면 · 실제 현장 아님",
+          "description": "Okcheon, Chungcheongbuk-do, South Korea",
+          "capture_date": "2024-02-09",
+          "title": "File:Korean highway Okcheon IC tollgate Expressway in South Korea.jpg",
+          "topic_key": "korean-roadkill-tmap-reporting-pilot-2026-11-29",
+          "channel": "ojirap",
+          "relevance_verified": true,
+          "checked_at": "2026-11-29T17:03:47.840551+09:00",
+          "illustrative_only": true,
+          "disclaimer": "관련 실사 자료화면입니다. 보도된 사건의 실제 현장이나 당사자를 보여주는 사진이 아닙니다."
+        },
+        "commons-145158961-ab4ac467": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/f/fa/Pyeongtaek_tollgate_in_South_Korea_expressway_highway.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "source": "https://commons.wikimedia.org/wiki/File:Pyeongtaek_tollgate_in_South_Korea_expressway_highway.jpg",
+          "path": "assets/commons-145158961-ab4ac467.jpg",
+          "media_type": "image",
+          "credit": "Hankook12 / Wikimedia Commons",
+          "license": "CC0",
+          "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "notice": "자료화면 · 실제 현장 아님",
+          "description": "Pyeongtaek tollgate in South Korea expressway highway",
+          "capture_date": "2024-02-09",
+          "title": "File:Pyeongtaek tollgate in South Korea expressway highway.jpg",
+          "topic_key": "korean-roadkill-tmap-reporting-pilot-2026-11-29",
+          "channel": "ojirap",
+          "relevance_verified": true,
+          "checked_at": "2026-11-29T17:03:47.840592+09:00",
+          "illustrative_only": true,
+          "disclaimer": "관련 실사 자료화면입니다. 보도된 사건의 실제 현장이나 당사자를 보여주는 사진이 아닙니다."
+        },
+        "commons-150971852-ab4ac467": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/1/18/Seosan-Yeongdeok_Expressway_Yugu_Tollgate_20240729_%2802%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "source": "https://commons.wikimedia.org/wiki/File:Seosan-Yeongdeok_Expressway_Yugu_Tollgate_20240729_(02).jpg",
+          "path": "assets/commons-150971852-ab4ac467.jpg",
+          "media_type": "image",
+          "credit": "LandAndTree / Wikimedia Commons",
+          "license": "CC0",
+          "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "notice": "자료화면 · 실제 현장 아님",
+          "description": "서산영덕고속도로 유구요금소(TG) (충청남도 공주시 유구읍 소재)",
+          "capture_date": "2024-07-29",
+          "title": "File:Seosan-Yeongdeok Expressway Yugu Tollgate 20240729 (02).jpg",
+          "topic_key": "korean-roadkill-tmap-reporting-pilot-2026-11-29",
+          "channel": "ojirap",
+          "relevance_verified": true,
+          "checked_at": "2026-11-29T17:03:47.840628+09:00",
+          "illustrative_only": true,
+          "disclaimer": "관련 실사 자료화면입니다. 보도된 사건의 실제 현장이나 당사자를 보여주는 사진이 아닙니다."
+        },
+        "commons-145129554-a86c4111": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/a/a8/BBQ_Yangnyeom_chicken_Korean_fried_chicken.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "source": "https://commons.wikimedia.org/wiki/File:BBQ_Yangnyeom_chicken_Korean_fried_chicken.jpg",
+          "path": "assets/commons-145129554-a86c4111.jpg",
+          "media_type": "image",
+          "credit": "Startandstar / Wikimedia Commons",
+          "license": "CC0",
+          "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "notice": "자료화면 · 실제 현장 아님",
+          "description": "Korean fried chicken is crispy and juicy. Yangnyeom Chicken",
+          "capture_date": "2024-02-08",
+          "title": "File:BBQ Yangnyeom chicken Korean fried chicken.jpg",
+          "topic_key": "richbeam-subcontract-sauce-ftc-order-2026-11-29",
+          "channel": "ojirap",
+          "relevance_verified": true,
+          "checked_at": "2026-11-29T17:03:48.922920+09:00",
+          "illustrative_only": true,
+          "disclaimer": "관련 실사 자료화면입니다. 보도된 사건의 실제 현장이나 당사자를 보여주는 사진이 아닙니다."
+        },
+        "commons-4218299-a86c4111": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/c/c7/Korean_cuisine-Yangnyeom_chicken-01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "source": "https://commons.wikimedia.org/wiki/File:Korean_cuisine-Yangnyeom_chicken-01.jpg",
+          "path": "assets/commons-4218299-a86c4111.jpg",
+          "media_type": "image",
+          "credit": "egg (Hong, Yun Seon) / Wikimedia Commons",
+          "license": "CC BY 2.0",
+          "license_url": "https://creativecommons.org/licenses/by/2.0",
+          "notice": "자료화면 · 실제 현장 아님",
+          "description": "양념치킨 Yangnyeom chicken",
+          "capture_date": "2007-07-22 19:08:00",
+          "title": "File:Korean cuisine-Yangnyeom chicken-01.jpg",
+          "topic_key": "richbeam-subcontract-sauce-ftc-order-2026-11-29",
+          "channel": "ojirap",
+          "relevance_verified": true,
+          "checked_at": "2026-11-29T17:03:48.922985+09:00",
+          "illustrative_only": true,
+          "disclaimer": "관련 실사 자료화면입니다. 보도된 사건의 실제 현장이나 당사자를 보여주는 사진이 아닙니다."
+        },
+        "commons-157115264-a86c4111": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/3/3e/Korean_fried_chicken_with_honey_mustard_sauce.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "source": "https://commons.wikimedia.org/wiki/File:Korean_fried_chicken_with_honey_mustard_sauce.jpg",
+          "path": "assets/commons-157115264-a86c4111.jpg",
+          "media_type": "image",
+          "credit": "Fumikas Sagisavas / Wikimedia Commons",
+          "license": "CC0",
+          "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+          "notice": "자료화면 · 실제 현장 아님",
+          "description": "Korean fried chicken with honey mustard sauce",
+          "capture_date": "2024-12-26 13:25:48",
+          "title": "File:Korean fried chicken with honey mustard sauce.jpg",
+          "topic_key": "richbeam-subcontract-sauce-ftc-order-2026-11-29",
+          "channel": "ojirap",
+          "relevance_verified": false,
+          "checked_at": "2026-11-29T17:03:48.923023+09:00",
+          "illustrative_only": true,
+          "disclaimer": "관련 실사 자료화면입니다. 보도된 사건의 실제 현장이나 당사자를 보여주는 사진이 아닙니다."
+        },
+        "commons-88698268-a86c4111": {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Korean_fried_chicken_yangnyeom.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+          "source": "https://commons.wikimedia.org/wiki/File:Korean_fried_chicken_yangnyeom.jpg",
+          "path": "assets/commons-88698268-a86c4111.jpg",
+          "media_type": "image",
+          "credit": "Yosomono / Wikimedia Commons",
+          "license": "CC BY 2.0",
+          "license_url": "https://creativecommons.org/licenses/by/2.0",
+          "notice": "자료화면 · 실제 현장 아님",
+          "description": "Korean fried chicken with yangnyeom (spicy sauce)",
+          "capture_date": "2011-03-28",
+          "title": "File:Korean fried chicken yangnyeom.jpg",
+          "topic_key": "richbeam-subcontract-sauce-ftc-order-2026-11-29",
+          "channel": "ojirap",
+          "relevance_verified": true,
+          "checked_at": "2026-11-29T17:03:48.923059+09:00",
+          "illustrative_only": true,
+          "disclaimer": "관련 실사 자료화면입니다. 보도된 사건의 실제 현장이나 당사자를 보여주는 사진이 아닙니다."
+        }
+      },
+      "review": "{\"status\": \"PASS\", \"issues\": [], \"selection\": {\"2026-11-30-korean-roadkill-tmap-reporting-pilot\": [\"commons-150971852-ab4ac467\", \"commons-145158976-ab4ac467\", \"commons-145158928-ab4ac467\", \"commons-145158961-ab4ac467\", \"commons-150971852-ab4ac467\"], \"2026-11-30-richbeam-subcontract-sauce-ftc-order\": [\"commons-145129554-a86c4111\", \"commons-4218299-a86c4111\", \"commons-88698268-a86c4111\", \"commons-145129554-a86c4111\", \"commons-4218299-a86c4111\"]}}",
+      "review_source_urls": [
+        "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261129_0003887456",
+        "https://m.korea.kr/briefing/pressReleaseView.do?newsId=156791277&pWise=mMain&pWiseMain=L4",
+        "https://m.korea.kr/briefing/pressReleaseView.do?gubun=pressRelease&newsId=156791277&pageIndex=1&repCode=nts",
+        "https://m.korea.kr/briefing/pressReleaseView.do?gubun=pressRelease&newsId=156791277&pageIndex=1&repCode=",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156791277&pWise=main&pWiseMain=L4",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156791277&pWise=sub&pWiseSub=C4",
+        "https://www.korea.kr/briefing/pressReleaseList.do?trk=article-ssr-frontend-pulse_little-text-block",
+        "https://m.korea.kr/briefing/pressReleaseDetailList.do",
+        "https://m.korea.kr/briefing/pressReleaseList.do?gubun=pressRelease&pageIndex=1&repCode=nts&repCodeType=",
+        "https://www.korea.kr/my/myCustomNewsList.do",
+        "https://m.korea.kr/news/top50DetailList.do",
+        "https://www.korea.kr/main.do",
+        "https://m.korea.kr/news/weekendList.do",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156791272&pWise=sub&pWiseSub=C2"
+      ],
+      "created_at": "2026-11-29T17:04:07.167934+09:00"
     }
   },
   "publications": [
