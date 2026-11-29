@@ -11022,13 +11022,16 @@
           "completed_at": "2026-11-29T17:03:21.931937+09:00"
         },
         "draft": {
-          "status": "submitted",
+          "status": "completed",
           "request_hash": "8c51e9a188cbc50e57a0a74c7ad5925d523e9edaca9c2cc5a0a01f8d4944543c",
           "attempts": 1,
-          "at": "2026-11-29T17:03:23.472000+09:00"
+          "at": "2026-11-29T17:03:23.472000+09:00",
+          "usable": true,
+          "sha256": "e4551a2b0d3fdd8eb36b0fd361eb80dc55366e3464016216790faf5e46690c0f",
+          "completed_at": "2026-11-29T17:03:44.745863+09:00"
         }
       },
-      "status": "draft_submitted",
+      "status": "draft_completed",
       "active_stage": "draft"
     }
   },
