@@ -11049,7 +11049,7 @@
           "completed_at": "2026-11-29T17:04:05.840132+09:00"
         }
       },
-      "status": "upload_submitted",
+      "status": "scheduled",
       "active_stage": "editorial_review_1",
       "review_input_hash": "b5326aa24afb69b426da29fc33b349c9602ed0e1c24035f129e1b7949f1c72ec",
       "editorial_exclusions": [],
@@ -11559,6 +11559,19 @@
           "video_id": "lCb3mG3MAZo",
           "url": "https://www.youtube.com/shorts/lCb3mG3MAZo",
           "at": "2026-11-29T17:06:30.904797+09:00",
+          "experiment": {},
+          "scheduled_for": "2026-11-29T23:00:00Z"
+        },
+        {
+          "job_id": "2026-11-30-richbeam-subcontract-sauce-ftc-order",
+          "topic_key": "richbeam-subcontract-sauce-ftc-order-2026-11-29",
+          "category": "business",
+          "channel": "ojirap",
+          "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
+          "title": "리치빔 하도급 제재, 소스보다 서류",
+          "video_id": "LfHwCi0G1bo",
+          "url": "https://www.youtube.com/shorts/LfHwCi0G1bo",
+          "at": "2026-11-29T17:08:49.009849+09:00",
           "experiment": {},
           "scheduled_for": "2026-11-29T23:00:00Z"
         }
