@@ -11002,10 +11002,16 @@
           "usable": true,
           "sha256": "33bf0a244bf1107069b005374fe49804d4776643f26e43761bddfd4aff36b671",
           "completed_at": "2026-11-29T17:02:11.636175+09:00"
+        },
+        "research_repair": {
+          "status": "submitted",
+          "request_hash": "3c87bffadb19ad4e6964cc99003b3811233c3daa7b0659cf3fbb4508e057c758",
+          "attempts": 1,
+          "at": "2026-11-29T17:02:12.959761+09:00"
         }
       },
-      "status": "research_completed",
-      "active_stage": "research"
+      "status": "research_repair_submitted",
+      "active_stage": "research_repair"
     }
   },
   "publications": [
