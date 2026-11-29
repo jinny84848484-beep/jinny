@@ -238,7 +238,7 @@ class Run(unittest.TestCase):
         bad['heating']['seconds'] = {'700': 100, '1000': 70}
         bad['steps'][1].update(text='700W 100초 연속으로 돌려요.', seconds=100)
         bad['scenes'][3]['body'] = '700W 100초 · 1000W 70초'
-        answers = iter([json.dumps(bad), json.dumps(bad), self.FAIL, self.FAIL])
+        answers = iter([json.dumps(bad), json.dumps({**bad, 'dish':'또 다른 가열 불일치'}), self.FAIL, self.FAIL])
         calls = []
         def text(prompt, instructions, **kwargs):
             calls.append(instructions)
@@ -264,6 +264,26 @@ class Run(unittest.TestCase):
         value['heating']['source_watts'] = None
         with self.assertRaisesRegex(e.Hold, 'kitchen_heating_source'):
             e.verify_source_heat(value)
+
+    def test_undocumented_side_heating_excludes_dish_from_the_repair(self):
+        first = plan()
+        first['steps'].append({'text':'곁들임 채소를 700W 90초 돌려요.',
+                               'seconds':90,'appliance':'microwave'})
+        replacement = {**plan(), 'dish':'검수 가능한 다른 음식'}
+        answers = iter([json.dumps(first),json.dumps(replacement),
+                        json.dumps({'status':'PASS','issues':[]})])
+        calls = []
+        def text(prompt, instructions, **kwargs):
+            calls.append((prompt,instructions))
+            return next(answers)
+        def stop(*args):
+            raise RuntimeError('images started')
+        with self.assertRaisesRegex(RuntimeError,'images started'):
+            self.quiet(preflight=lambda: ('t','UU'),find_existing=lambda *x: None,
+                       openai_text=text,openai_image=stop)
+        self.assertEqual([x[1] for x in calls],[e.PLAN_PROMPT,e.REVISE_PROMPT,e.REVIEW_PROMPT])
+        self.assertIn('kitchen_heating_sequence',calls[1][0])
+        self.assertIn(json.dumps([first['dish']],ensure_ascii=False),calls[1][0])
 
     def test_good_700w_quote_and_separate_actions_are_required_in_repair_prompt(self):
         field = plan()

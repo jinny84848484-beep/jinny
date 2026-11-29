@@ -86,7 +86,7 @@ def prepare(day, ledger, rejected, folder, tracking):
         episode, review = checked(plan, recent, day, folder, 'first')
     except Hold as initial_guard:
         if str(initial_guard) in {'guard: kitchen_amount', 'guard: kitchen_microwave_time',
-                                  'guard: kitchen_heating_source'}:
+                                  'guard: kitchen_heating_source', 'guard: kitchen_heating_sequence'}:
             dish = plan.get('dish')
             if isinstance(dish, str) and dish.strip() and dish not in rejected:
                 rejected.append(dish)
