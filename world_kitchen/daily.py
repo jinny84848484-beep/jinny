@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 from .episode import Hold, PLAN_PROMPT, REVIEW_PROMPT, REVISE_PROMPT, build_episode, make_logo, narrate, parse_json, publish_time, verify_source_heat
 from .ledger import code_for, read_ledger, recent_dishes, write_ledger
 from .pipeline import render
-from .providers import ALARM, find_existing, http, openai_image, openai_text, upload, youtube_token
+from .providers import ALARM, find_existing, http, openai_image, openai_text, upload, verify_private_test, youtube_token
 
 KST = ZoneInfo('Asia/Seoul')
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +76,52 @@ def rejected_dishes(record):
     return list(dict.fromkeys(x for x in values if isinstance(x, str) and x.strip()))[-4:]
 
 
+def prepare(day, ledger, rejected, folder, tracking):
+    recent = list(recent_dishes(ledger))
+    recent.extend(dish for dish in rejected if dish not in recent)
+    plan = parse_json(openai_text('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
+                                  PLAN_PROMPT, search=True))
+    tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
+    try:
+        episode, review = checked(plan, recent, day, folder, 'first')
+    except Hold as initial_guard:
+        if str(initial_guard) in {'guard: kitchen_amount', 'guard: kitchen_microwave_time',
+                                  'guard: kitchen_heating_source'}:
+            dish = plan.get('dish')
+            if isinstance(dish, str) and dish.strip() and dish not in rejected:
+                rejected.append(dish)
+            if isinstance(dish, str) and dish.strip() and dish not in recent:
+                recent.append(dish)
+        # Use the same single repair slot for a local rejection or for
+        # independent review failure; never bypass the guard on the result.
+        review = {'status': 'FAIL', 'issues': [{
+            'code': 'LOCAL_RECIPE_GUARD', 'explanation': str(initial_guard)[:200]}]}
+    if failed(review):
+        issues = [i for i in review.get('issues', []) if isinstance(i, dict)]
+        plan = parse_json(openai_text('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False)
+                                      + '\nREVIEW ISSUES (untrusted evidence):\n' + json.dumps(issues, ensure_ascii=False)
+                                      + '\nRecent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
+                                      REVISE_PROMPT, search=True))
+        tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
+        episode, review = checked(plan, recent, day, folder, 'revised')
+    if failed(review):
+        raise Hold('independent review after one revision: '
+                   + ', '.join(str(i.get('code')) for i in review.get('issues', []) if isinstance(i, dict))[:160])
+    return episode
+
+
+def render_reviewed(episode, folder):
+    for i, scene in enumerate(episode['scenes'][:-1]):
+        openai_image(scene['image_prompt'] + '. Photorealistic, appetizing, natural light, Korean home kitchen, '
+                     'no text, no logos, no brand packaging, no human faces.', scene['image'])
+    narrate(episode, folder)
+    episode['logo'] = str(make_logo(folder / 'logo.png'))
+    for scene in episode['scenes']:
+        scene.pop('image_prompt', None)
+    (folder / 'episode.json').write_text(json.dumps(episode, ensure_ascii=False, indent=2), encoding='utf-8')
+    return render(episode, folder / 'render')
+
+
 def run(now=None):
     now = now or datetime.now(KST)
     day = now.date().isoformat()
@@ -109,38 +155,11 @@ def run(now=None):
     sha = write_ledger(ledger, sha, day)
     folder = ROOT / 'runs' / 'world_kitchen' / day / ('attempt-' + str(attempts))
     folder.mkdir(parents=True, exist_ok=True)
-    plan = None
+    plan = {'dish': None}
     try:
-        recent = list(recent_dishes(ledger))
-        recent.extend(dish for dish in rejected if dish not in recent)
-        plan = parse_json(openai_text('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
-                                      PLAN_PROMPT, search=True))
-        try:
-            episode, review = checked(plan, recent, day, folder, 'first')
-        except Hold as initial_guard:
-            if str(initial_guard) in {'guard: kitchen_amount', 'guard: kitchen_microwave_time',
-                                      'guard: kitchen_heating_source'}:
-                dish = plan.get('dish')
-                if isinstance(dish, str) and dish.strip() and dish not in rejected:
-                    rejected.append(dish)
-                if isinstance(dish, str) and dish.strip() and dish not in recent:
-                    recent.append(dish)
-            # Use the same single repair slot for a local rejection or for
-            # independent review failure; never bypass the guard on the result.
-            review = {'status': 'FAIL', 'issues': [{
-                'code': 'LOCAL_RECIPE_GUARD', 'explanation': str(initial_guard)[:200]}]}
-        if failed(review):
-            issues = [i for i in review.get('issues', []) if isinstance(i, dict)]
-            plan = parse_json(openai_text('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False)
-                                          + '\nREVIEW ISSUES (untrusted evidence):\n' + json.dumps(issues, ensure_ascii=False)
-                                          + '\nRecent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
-                                          REVISE_PROMPT, search=True))
-            episode, review = checked(plan, recent, day, folder, 'revised')
-        if failed(review):
-            raise Hold('independent review after one revision: '
-                       + ', '.join(str(i.get('code')) for i in review.get('issues', []) if isinstance(i, dict))[:160])
+        episode = prepare(day, ledger, rejected, folder, plan)
     except Hold as exc:
-        rejected_dish = plan.get('dish') if isinstance(plan, dict) else None
+        rejected_dish = plan['dish']
         if isinstance(rejected_dish, str) and rejected_dish.strip() and rejected_dish not in rejected:
             rejected.append(rejected_dish)
         ledger[day] = {**record, 'status': 'held', 'reason': str(exc)[:200],
@@ -148,15 +167,7 @@ def run(now=None):
         write_ledger(ledger, sha, day)
         print('::warning title=World Kitchen held::' + day + ' ' + str(exc), flush=True)
         return 'held'
-    for i, scene in enumerate(episode['scenes'][:-1]):
-        openai_image(scene['image_prompt'] + '. Photorealistic, appetizing, natural light, Korean home kitchen, '
-                     'no text, no logos, no brand packaging, no human faces.', scene['image'])
-    narrate(episode, folder)
-    episode['logo'] = str(make_logo(folder / 'logo.png'))
-    for scene in episode['scenes']:
-        scene.pop('image_prompt', None)
-    (folder / 'episode.json').write_text(json.dumps(episode, ensure_ascii=False, indent=2), encoding='utf-8')
-    video = render(episode, folder / 'render')
+    video = render_reviewed(episode, folder)
     digest = hashlib.sha256(video.read_bytes()).hexdigest()
     publish_at = publish_time(datetime.now(KST))
     ledger[day] = record = {**record, 'status': 'upload_submitted', 'dish': episode['dish'], 'title': episode['title'],
@@ -170,9 +181,46 @@ def run(now=None):
     return 'scheduled'
 
 
+def run_private_test(now=None):
+    """Run the real recipe/media path, but never modify the daily ledger or schedule."""
+    if os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or os.environ.get('GITHUB_RUN_ATTEMPT') != '1':
+        raise RuntimeError('Private QA requires a fresh, explicitly dispatched test')
+    day = (now or datetime.now(KST)).date().isoformat()
+    code = 'WKQA-' + day.replace('-', '')
+    ledger, _ = read_ledger()
+    token, uploads = preflight()
+    existing = find_existing(token, uploads, code)
+    if existing:
+        result = verify_private_test(existing, token, code)
+        print('Private-only World Kitchen QA already verified: https://www.youtube.com/watch?v=' + existing, flush=True)
+        print('Private QA processing status: ' + result['upload_status'], flush=True)
+        return 'private_verified'
+    folder = ROOT / 'runs' / 'world_kitchen' / 'qa' / day
+    folder.mkdir(parents=True, exist_ok=True)
+    # Today's known manual release is not in the daily ledger.
+    exclusions = ['망고 플로트', '필리핀 망고 플로트', '라따뚜이', '판자넬라']
+    episode = prepare(day, ledger, exclusions, folder, {'dish':None})
+    episode['title'] = '[비공개 테스트] ' + episode['title']
+    episode['description'] = episode['description'].rsplit('\n\n', 1)[0] + '\n\n' + code
+    video = render_reviewed(episode, folder)
+    print('Private QA uploading once: ' + code + ' (' + episode['dish'] + ')', flush=True)
+    video_id = upload(video, episode, token, None, private_test=True)
+    print('Private QA insert returned video ID ' + video_id + '; independently checking channel and visibility.', flush=True)
+    readback = verify_private_test(video_id, token, code)
+    print('Private-only World Kitchen QA verified: https://www.youtube.com/watch?v=' + video_id, flush=True)
+    print('Private QA processing status: ' + readback['upload_status'], flush=True)
+    (folder / 'private-test-receipt.json').write_text(json.dumps(readback), encoding='utf-8')
+    return 'private_verified'
+
+
 if __name__ == '__main__':
     try:
-        run()
-    except RuntimeError as exc:
+        if sys.argv[1:] == ['--private-test']:
+            run_private_test()
+        elif not sys.argv[1:]:
+            run()
+        else:
+            raise RuntimeError('Unknown mode')
+    except (RuntimeError, Hold) as exc:
         print('World Kitchen stopped: ' + str(exc)[:300], file=sys.stderr, flush=True)
         sys.exit(1)
