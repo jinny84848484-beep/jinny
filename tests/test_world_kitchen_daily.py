@@ -238,7 +238,7 @@ class Run(unittest.TestCase):
         bad['heating']['seconds'] = {'700': 100, '1000': 70}
         bad['steps'][1].update(text='700W 100초 연속으로 돌려요.', seconds=100)
         bad['scenes'][3]['body'] = '700W 100초 · 1000W 70초'
-        answers = iter([json.dumps(bad), json.dumps({**bad, 'dish':'또 다른 가열 불일치'}), self.FAIL, self.FAIL])
+        answers = iter([json.dumps(bad), json.dumps({**bad, 'dish':'또 다른 가열 불일치', 'heating':{**bad['heating'], 'source':bad['sources'][1]}}), self.FAIL, self.FAIL])
         calls = []
         def text(prompt, instructions, **kwargs):
             calls.append(instructions)
@@ -247,7 +247,7 @@ class Run(unittest.TestCase):
                                openai_text=text, openai_image=lambda *x: self.fail('no image'),
                                upload=lambda *x: self.fail('no upload'))
         self.assertEqual(result, 'held')
-        self.assertEqual(calls, [e.PLAN_PROMPT, e.REVISE_PROMPT])
+        self.assertEqual(calls, [e.PLAN_PROMPT, e.REPLAN_PROMPT])
         self.assertEqual(self.store[DAY]['reason'], 'guard: kitchen_heating_sequence')
 
     def test_same_interval_total_still_requires_stirring_at_each_boundary(self):
@@ -270,6 +270,7 @@ class Run(unittest.TestCase):
         first['steps'].append({'text':'곁들임 채소를 700W 90초 돌려요.',
                                'seconds':90,'appliance':'microwave'})
         replacement = {**plan(), 'dish':'검수 가능한 다른 음식'}
+        replacement['heating']['source'] = replacement['sources'][1]
         answers = iter([json.dumps(first),json.dumps(replacement),
                         json.dumps({'status':'PASS','issues':[]})])
         calls = []
@@ -281,9 +282,30 @@ class Run(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'images started'):
             self.quiet(preflight=lambda: ('t','UU'),find_existing=lambda *x: None,
                        openai_text=text,openai_image=stop)
-        self.assertEqual([x[1] for x in calls],[e.PLAN_PROMPT,e.REVISE_PROMPT,e.REVIEW_PROMPT])
+        self.assertEqual([x[1] for x in calls],[e.PLAN_PROMPT,e.REPLAN_PROMPT,e.REVIEW_PROMPT])
         self.assertIn('kitchen_heating_sequence',calls[1][0])
+        self.assertIn(first['heating']['source'],calls[1][0])
+        self.assertNotIn('곁들임 채소',calls[1][0])
         self.assertIn(json.dumps([first['dish']],ensure_ascii=False),calls[1][0])
+
+    def test_600w_only_and_relabelled_original_source_fail_before_media(self):
+        first = plan()
+        first['heating']['source_power_quote'] = 'Original cooking instruction: 600W for 3 minutes.'
+        replacement = plan()
+        replacement['dish'] = '이름만 바꾼 다른 요리'
+        replies = iter(map(json.dumps, (first, replacement)))
+        scripts = []
+        def llm(request, instructions, **kwargs):
+            scripts.append((request, instructions))
+            return next(replies)
+        result, _ = self.quiet(preflight=lambda: ('t', 'UU'), find_existing=lambda *x: None,
+                               openai_text=llm, openai_image=lambda *x: self.fail('no image'),
+                               upload=lambda *x: self.fail('no upload'))
+        self.assertEqual(result, 'held')
+        self.assertEqual([script[1] for script in scripts], [e.PLAN_PROMPT, e.REPLAN_PROMPT])
+        self.assertNotIn('600W for 3 minutes', scripts[1][0])
+        self.assertEqual(self.store[DAY]['reason'],
+                         'guard: kitchen_heating_source (replacement reused rejected source)')
 
     def test_good_700w_quote_and_separate_actions_are_required_in_repair_prompt(self):
         field = plan()

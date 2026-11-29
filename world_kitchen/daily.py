@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .episode import Hold, PLAN_PROMPT, REVIEW_PROMPT, REVISE_PROMPT, build_episode, make_logo, narrate, parse_json, publish_time, verify_source_heat
+from .episode import Hold, PLAN_PROMPT, REPLAN_PROMPT, REVIEW_PROMPT, REVISE_PROMPT, build_episode, make_logo, narrate, parse_json, publish_time, verify_source_heat
 from .ledger import code_for, read_ledger, recent_dishes, write_ledger
 from .pipeline import render
 from .providers import ALARM, find_existing, http, openai_image, openai_text, upload, verify_private_test, youtube_token
@@ -82,6 +82,8 @@ def prepare(day, ledger, rejected, folder, tracking):
     plan = parse_json(openai_text('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
                                   PLAN_PROMPT, search=True))
     tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
+    replan = False
+    rejected_heat_url = None
     try:
         episode, review = checked(plan, recent, day, folder, 'first')
     except Hold as initial_guard:
@@ -92,17 +94,34 @@ def prepare(day, ledger, rejected, folder, tracking):
                 rejected.append(dish)
             if isinstance(dish, str) and dish.strip() and dish not in recent:
                 recent.append(dish)
+        if str(initial_guard) in {'guard: kitchen_heating_source', 'guard: kitchen_heating_sequence'}:
+            replan = True
+            heat = plan.get('heating')
+            if isinstance(heat, dict) and isinstance(heat.get('source'), str):
+                rejected_heat_url = heat['source']
         # Use the same single repair slot for a local rejection or for
         # independent review failure; never bypass the guard on the result.
         review = {'status': 'FAIL', 'issues': [{
             'code': 'LOCAL_RECIPE_GUARD', 'explanation': str(initial_guard)[:200]}]}
     if failed(review):
         issues = [i for i in review.get('issues', []) if isinstance(i, dict)]
-        plan = parse_json(openai_text('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False)
-                                      + '\nREVIEW ISSUES (untrusted evidence):\n' + json.dumps(issues, ensure_ascii=False)
-                                      + '\nRecent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
-                                      REVISE_PROMPT, search=True))
+        exclusions = '\nRecent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
+        if replan:
+            request = ('Today is ' + day + ' (KST).' + exclusions
+                       + '\nRejected primary cooking URLs: ' + json.dumps(
+                           [rejected_heat_url] if rejected_heat_url else [], ensure_ascii=False)
+                       + '\nLocal guard (untrusted evidence): ' + json.dumps(issues, ensure_ascii=False))
+            plan = parse_json(openai_text(request, REPLAN_PROMPT, search=True))
+        else:
+            request = ('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False)
+                       + '\nREVIEW ISSUES (untrusted evidence):\n' + json.dumps(issues, ensure_ascii=False)
+                       + exclusions)
+            plan = parse_json(openai_text(request, REVISE_PROMPT, search=True))
         tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
+        if replan and rejected_heat_url and isinstance(plan, dict):
+            if isinstance(plan.get('heating'), dict) and plan['heating'].get('source') == rejected_heat_url:
+                (folder / 'plan_revised.json').write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')
+                raise Hold('guard: kitchen_heating_source (replacement reused rejected source)')
         episode, review = checked(plan, recent, day, folder, 'revised')
     if failed(review):
         raise Hold('independent review after one revision: '
