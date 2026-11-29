@@ -11011,10 +11011,16 @@
           "usable": true,
           "sha256": "8d9fba98291bf7434090ad0bc4e7f529f1f6e5fddeab32cd0e5235acdd62cbda",
           "completed_at": "2026-11-29T17:02:57.995661+09:00"
+        },
+        "research_repair_2": {
+          "status": "submitted",
+          "request_hash": "b0e9963b905a556d9e333868f643acb737ea81f47da1ca3321fdf56a4888b725",
+          "attempts": 1,
+          "at": "2026-11-29T17:02:59.361504+09:00"
         }
       },
-      "status": "research_repair_completed",
-      "active_stage": "research_repair"
+      "status": "research_repair_2_submitted",
+      "active_stage": "research_repair_2"
     }
   },
   "publications": [
