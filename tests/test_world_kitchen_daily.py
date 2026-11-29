@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from world_kitchen import daily as a
 from world_kitchen import episode as e
+from world_kitchen import providers as yt
 
 DAY = '2026-11-26'
 NOW = datetime(2026, 11, 26, 10, 7, tzinfo=a.KST)
@@ -393,6 +394,52 @@ class OAuthShape(unittest.TestCase):
             self.token({k: v for k, v in self.GOOD.items() if k != 'refresh_token'})
         with self.assertRaisesRegex(RuntimeError, 'GOCSPX-'):
             self.token({**self.GOOD, 'client_secret': '여기에_비밀번호'})
+
+
+class PrivateQA(unittest.TestCase):
+    vid = 'A1234567890'
+    code = 'WKQA-20261126'
+    gate = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_RUN_ATTEMPT': '1'}
+
+    def test_no_private_upload_from_cron_or_rerun(self):
+        for event, attempt in [('schedule', '1'), ('workflow_dispatch', '2')]:
+            with patch.dict(os.environ, {'GITHUB_EVENT_NAME':event, 'GITHUB_RUN_ATTEMPT':attempt}), \
+                 patch.object(a,'preflight') as preflight:
+                with self.assertRaisesRegex(RuntimeError,'fresh, explicitly dispatched'):
+                    a.run_private_test(NOW)
+                preflight.assert_not_called()
+
+    def test_private_qa_uses_production_media_and_never_writes_ledger(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,self.gate), \
+             patch.object(a,'ROOT',Path(tmp)), patch.object(a,'read_ledger',return_value=({},'sha')), \
+             patch.object(a,'write_ledger') as write, patch.object(a,'preflight',return_value=('token','playlist')), \
+             patch.object(a,'find_existing',return_value=None), \
+             patch.object(a,'prepare',return_value={'title':'요리','dish':'다른 요리','description':'안내\n\nWK-20261126'}) as prepare, \
+             patch.object(a,'render_reviewed',return_value=Path('test.mp4')) as render, \
+             patch.object(a,'upload',return_value=self.vid) as upload, \
+             patch.object(a,'verify_private_test',return_value={'upload_status':'processed'}) as verify:
+            self.assertEqual(a.run_private_test(NOW),'private_verified')
+            write.assert_not_called()
+            self.assertIn('망고 플로트',prepare.call_args.args[2])
+            render.assert_called_once()
+            self.assertEqual(upload.call_args.args[1]['description'],'안내\n\n'+self.code)
+            self.assertIsNone(upload.call_args.args[3])
+            self.assertEqual(upload.call_args.kwargs,{'private_test':True})
+            verify.assert_called_once_with(self.vid,'token',self.code)
+
+    def test_private_readback_rejects_schedule_public_other_channel_or_bad_processing(self):
+        base = {'id':self.vid,'snippet':{'channelId':yt.TEMPLATE['channel_id'],
+                'title':'[비공개 테스트] 요리','description':'안내\n'+self.code},
+                'status':{'privacyStatus':'private','uploadStatus':'processed'}}
+        with patch.object(yt,'http',return_value={'items':[base]}):
+            self.assertEqual(yt.verify_private_test(self.vid,'token',self.code)['upload_status'],'processed')
+        for section, field, value in [('status','publishAt','2026-11-26T10:00:00Z'),
+            ('status','privacyStatus','public'),('snippet','channelId','other'),
+            ('status','uploadStatus','failed'),('snippet','description','no marker')]:
+            variant = copy.deepcopy(base)
+            variant[section][field] = value
+            with patch.object(yt,'http',return_value={'items':[variant]}), self.assertRaises(RuntimeError):
+                yt.verify_private_test(self.vid,'token',self.code)
 
 
 if __name__ == '__main__':

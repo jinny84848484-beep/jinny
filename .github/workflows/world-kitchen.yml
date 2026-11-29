@@ -10,6 +10,13 @@ on:
     - cron: '7 6 * * *'  # 15:07 KST backup
     - cron: '0 8 * * *'  # 17:00 KST last regular run; later runs publish 20 min after upload
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'production schedules the daily episode; private_test uploads a labeled QA video without scheduling'
+        required: true
+        type: choice
+        default: production
+        options: [production, private_test]
 permissions:
   contents: write
 concurrency:
@@ -31,7 +38,7 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Test World Kitchen guards (offline)
         run: python -m unittest tests.test_world_kitchen tests.test_world_kitchen_daily
-      - name: Produce and schedule today's episode
+      - name: Produce and deliver World Kitchen
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -40,7 +47,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           OPENAI_MODEL: gpt-5.4
-        run: python -m world_kitchen.daily
+          KITCHEN_MODE: ${{ github.event.inputs.mode || 'production' }}
+        run: |
+          case "$KITCHEN_MODE" in
+            production) python -m world_kitchen.daily ;;
+            private_test) python -m world_kitchen.daily --private-test ;;
+            *) echo 'Unsupported Kitchen mode' >&2; exit 1 ;;
+          esac
       - name: Save episode files for review
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

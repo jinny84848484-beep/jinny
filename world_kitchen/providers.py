@@ -118,6 +118,26 @@ def find_existing(token, uploads, code):
     return None
 
 
+def verify_private_test(video_id, token, code):
+    if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+        raise RuntimeError('Invalid private test video ID')
+    data = http('https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id=' + video_id,
+                headers={'Authorization': 'Bearer ' + token})
+    items = data.get('items', [])
+    if len(items) != 1:
+        raise RuntimeError('Private test upload not yet readable; inspect Studio before retrying')
+    item = items[0]
+    snippet, status = item.get('snippet', {}), item.get('status', {})
+    if (item.get('id') != video_id or snippet.get('channelId') != TEMPLATE['channel_id']
+            or not snippet.get('title', '').startswith('[비공개 테스트] ')
+            or code not in snippet.get('description', '').splitlines()
+            or status.get('privacyStatus') != 'private' or status.get('publishAt')
+            or status.get('uploadStatus') not in {'uploaded', 'processed'}):
+        raise RuntimeError('Private QA readback mismatch; inspect Studio before retrying')
+    return {'video_id': video_id, 'channel_id': snippet['channelId'], 'title': snippet['title'],
+            'privacy_status': 'private', 'publish_at': None, 'upload_status': status['uploadStatus']}
+
+
 def upload(video, episode, token, publish_at, *, private_test=False):
     if private_test:
         if publish_at is not None or not episode['title'].startswith('[비공개 테스트] '):
