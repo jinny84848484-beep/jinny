@@ -461,6 +461,14 @@ class PrivateQA(unittest.TestCase):
                     a,'openai_text',side_effect=[json.dumps(good),json.dumps(rejected)]):
                 with self.assertRaisesRegex(e.Hold,'pinned test source did not pass independent review: ' + key):
                     a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)
+        for inputs, error in ((['no json'], 'SOURCE_REVIEW_OUTPUT_INVALID'),
+                              ([json.dumps(good), 'no json'], 'VIEWER_COPY_OUTPUT_INVALID')):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(a,'openai_text',side_effect=inputs):
+                with self.assertRaisesRegex(e.Hold,'pinned test source did not pass independent review: ' + error):
+                    a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)
+                report = json.loads((Path(tmp)/'review_first.json').read_text())
+                self.assertEqual(report['status'],'FAIL')
+                self.assertEqual((Path(tmp)/'review_first_recipe.json').exists(), len(inputs) == 2)
         with tempfile.TemporaryDirectory() as tmp, patch.object(
                 a,'openai_text',side_effect=[json.dumps(good),json.dumps(clean_copy)]) as api:
             episode = a.prepare(DAY,{},[],Path(tmp),{},pinned_plan=case)

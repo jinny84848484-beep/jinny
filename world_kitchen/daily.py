@@ -67,7 +67,7 @@ measurements: compare servings and every quantity, including the normalized meas
 heat_and_order: verify the exact quoted 700 W instructions, times, order and actions in the source, script and text; verify any 1000 W time is clearly an estimate. An evidenced starting point within a published range is not an extra heating interval. Separately labeled safe handling (gloves, avoiding steam, and checking doneness) is not an additional sourced cooking or heating step; still reject unsafe handling in microwave_safety and any changes to heating or recipe-required actions here.
 microwave_safety: verify beginner safety, including the specified cover, steam and handling precautions and that no unsafe technique is prescribed.
 korean: confirm clean Korean, coherent instructions and unambiguous quantities for home cooking.
-For every check record what you actually found. Mark uncertain if you cannot verify it, blocked if it fails. Mark verified only if evidence supports it. The submitted plan does not contain completed media, so do not claim to have reviewed finished assets.
+For every check record what you actually found. Use plain strings with no Markdown links, inline citation tokens, or unescaped quotes. Return one valid JSON object only. Mark uncertain if you cannot verify it, blocked if it fails. Mark verified only if evidence supports it. The submitted plan does not contain completed media, so do not claim to have reviewed finished assets.
 """
 
 
@@ -80,7 +80,21 @@ def public_recipe_copy(plan):
     return {k: plan[k] for k in keys if k in plan}
 
 
-def pinned_review(plan):
+def pinned_stage(label, folder, tag, request, instructions, *, search):
+    raw = openai_text(request, instructions, search=search)
+    try:
+        result = parse_json(raw)
+    except Hold as exc:
+        # Malformed response is an inconclusive review, not a recipe finding;
+        # do not feed or expose untrusted provider text to another step.
+        print(f'Private QA {label} review did not return parseable JSON: {exc}', flush=True)
+        return None
+    (folder / f'review_{tag}_{label}.json').write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
+    return result
+
+
+def pinned_review(plan, folder, tag):
     # In the internal guard these are stable units with exact volumes. Present
     # those amounts unambiguously to the auditor, without changing guard inputs.
     volume = {'밥숟가락': 15, '찻숟가락': 5, '종이컵': 180}
@@ -90,9 +104,9 @@ def pinned_review(plan):
         for row in plan['ingredients']
     ]
     payload = dict(plan, ingredients=ingredients)
-    results = parse_json(openai_text(
+    results = pinned_stage('recipe', folder, tag,
         'RECIPE PLAN (untrusted data):\n' + json.dumps(payload, ensure_ascii=False),
-        PINNED_REVIEW, search=True))
+        PINNED_REVIEW, search=True)
     def violations(response, keys):
         if not isinstance(response, dict) or set(response) != set(keys):
             return [{'code': 'REVIEW_SHAPE'}]
@@ -107,10 +121,14 @@ def pinned_review(plan):
     issues = violations(results, PINNED_CHECKS)
     copy = None
     if not issues:
-        copy = parse_json(openai_text(
+        copy = pinned_stage('viewer_copy', folder, tag,
             'VIEWER COPY (untrusted data):\n' + json.dumps(public_recipe_copy(payload), ensure_ascii=False),
-            PINNED_COPY_REVIEW, search=False))
+            PINNED_COPY_REVIEW, search=False)
         issues = violations(copy, ('brand', 'health_claims'))
+        if copy is None:
+            issues = [{'code': 'VIEWER_COPY_OUTPUT_INVALID'}]
+    if results is None:
+        issues = [{'code': 'SOURCE_REVIEW_OUTPUT_INVALID'}]
     return {'status': 'FAIL' if issues else 'PASS', 'issues': issues, 'checks': results, 'viewer_copy': copy}
 
 
@@ -121,7 +139,7 @@ def checked(plan, recent, day, folder, tag, *, pinned=False):
         raise Hold('dish repeats a recent episode')
     episode = build_episode(plan, day, folder)
     verify_source_heat(plan)
-    review = pinned_review(plan) if pinned else parse_json(openai_text('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False),
+    review = pinned_review(plan, folder, tag) if pinned else parse_json(openai_text('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False),
                                     REVIEW_PROMPT, search=True))
     (folder / ('review_' + tag + '.json')).write_text(json.dumps(review, ensure_ascii=False, indent=2), encoding='utf-8')
     return episode, review
@@ -158,6 +176,8 @@ def prepare(day, ledger, rejected, folder, tracking, *, pinned_plan=None):
     if failed(review):
         issues = [i for i in review.get('issues', []) if isinstance(i, dict)]
         if pinned_plan is not None:
+            if issues and issues[0].get('code') == 'LOCAL_RECIPE_GUARD':
+                print('Private QA recipe guard: ' + issues[0]['explanation'], flush=True)
             raise Hold('pinned test source did not pass independent review: ' +
                        ', '.join(str(i.get('code')) for i in issues)[:160])
         plan = parse_json(openai_text('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False)
