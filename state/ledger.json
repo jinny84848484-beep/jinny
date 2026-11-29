@@ -11004,13 +11004,16 @@
           "completed_at": "2026-11-29T17:02:11.636175+09:00"
         },
         "research_repair": {
-          "status": "submitted",
+          "status": "completed",
           "request_hash": "3c87bffadb19ad4e6964cc99003b3811233c3daa7b0659cf3fbb4508e057c758",
           "attempts": 1,
-          "at": "2026-11-29T17:02:12.959761+09:00"
+          "at": "2026-11-29T17:02:12.959761+09:00",
+          "usable": true,
+          "sha256": "8d9fba98291bf7434090ad0bc4e7f529f1f6e5fddeab32cd0e5235acdd62cbda",
+          "completed_at": "2026-11-29T17:02:57.995661+09:00"
         }
       },
-      "status": "research_repair_submitted",
+      "status": "research_repair_completed",
       "active_stage": "research_repair"
     }
   },
