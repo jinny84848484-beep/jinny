@@ -11049,7 +11049,7 @@
           "completed_at": "2026-11-29T17:04:05.840132+09:00"
         }
       },
-      "status": "reviewed",
+      "status": "tts_submitted",
       "active_stage": "editorial_review_1",
       "review_input_hash": "b5326aa24afb69b426da29fc33b349c9602ed0e1c24035f129e1b7949f1c72ec",
       "editorial_exclusions": [],
@@ -11066,17 +11066,17 @@
             {
               "title": "동물 찻길 사고, 티맵으로 간편하게 신고 - 대한민국 정책브리핑",
               "url": "https://m.korea.kr/briefing/pressReleaseView.do?gubun=pressRelease&newsId=156791277&pageIndex=1&repCode=",
-              "checked_at": "2026-11-29T17:04:07.167607+09:00"
+              "checked_at": "2026-11-29T17:04:08.480601+09:00"
             },
             {
               "title": "고속도로 로드킬, 티맵으로 신고…30일부터 시범 운영 - 뉴시스",
               "url": "https://mobile.newsis.com/view_amp.html?ar_id=NISX20261129_0003887456",
-              "checked_at": "2026-11-29T17:04:07.167607+09:00"
+              "checked_at": "2026-11-29T17:04:08.480601+09:00"
             },
             {
               "title": "\"고속도로서 '로드킬' 동물 사체 보면 내비로 신고하세요\" - 연합뉴스",
               "url": "https://www.yna.co.kr/view/AKR20261128048300530",
-              "checked_at": "2026-11-29T17:04:07.167607+09:00"
+              "checked_at": "2026-11-29T17:04:08.480601+09:00"
             }
           ],
           "visual_queries": [
@@ -11215,7 +11215,7 @@
           "fact_packet_hash": "ef4538435b2cf0d49afe8791adc9e42b09f867d0238d2be6ec80383871217b72",
           "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
           "editorial_status": "verified",
-          "verified_at": "2026-11-29T17:04:07.167607+09:00"
+          "verified_at": "2026-11-29T17:04:08.480601+09:00"
         },
         {
           "id": "2026-11-30-richbeam-subcontract-sauce-ftc-order",
@@ -11228,17 +11228,17 @@
             {
               "title": "(주)리치빔의 불공정하도급거래행위 제재",
               "url": "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156791272&pWise=sub&pWiseSub=C2",
-              "checked_at": "2026-11-29T17:04:07.167796+09:00"
+              "checked_at": "2026-11-29T17:04:08.480772+09:00"
             },
             {
               "title": "치킨소스 주문하고 수령 거부…'피나치공' 리치빔에 공정위 제재",
               "url": "https://nwww.newsis.com/view/NISX20261129_0003887486",
-              "checked_at": "2026-11-29T17:04:07.167796+09:00"
+              "checked_at": "2026-11-29T17:04:08.480772+09:00"
             },
             {
               "title": "피자나라치킨공주, 소스 제조대금 늑장 지급…공정위 제재",
               "url": "https://www.yna.co.kr/amp/view/AKR20261127073000002",
-              "checked_at": "2026-11-29T17:04:07.167796+09:00"
+              "checked_at": "2026-11-29T17:04:08.480772+09:00"
             }
           ],
           "visual_queries": [
@@ -11371,7 +11371,7 @@
           "fact_packet_hash": "98036178cad304532ee345557675cff49623a2e10372dc99ce35c2271ba93059",
           "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
           "editorial_status": "verified",
-          "verified_at": "2026-11-29T17:04:07.167796+09:00"
+          "verified_at": "2026-11-29T17:04:08.480772+09:00"
         }
       ],
       "media": {
@@ -11545,7 +11545,9 @@
         "https://m.korea.kr/news/weekendList.do",
         "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156791272&pWise=sub&pWiseSub=C2"
       ],
-      "created_at": "2026-11-29T17:04:07.167934+09:00"
+      "created_at": "2026-11-29T17:04:07.167934+09:00",
+      "publication_exclusions": [],
+      "active_job": "2026-11-30-korean-roadkill-tmap-reporting-pilot"
     }
   },
   "publications": [
