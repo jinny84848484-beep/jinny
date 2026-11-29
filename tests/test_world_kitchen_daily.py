@@ -33,7 +33,8 @@ def plan():
                   {'text': '접시에 담아 랩을 느슨하게 씌우고 700W 60초 데워요', 'appliance': 'microwave', 'seconds': 60}],
         'heating': {'seconds': {'700': 60, '1000': 40}, 'source': 'https://example.org/recipe-a',
                     'basis': '또띠아 1장, 치즈 30g', 'caveat': '1000W는 700W 시간을 비례 환산, 기기마다 차이',
-                    'source_watts': 700, 'source_intervals': [{'seconds': 60, 'after': 'stop'}]},
+                    'source_watts': 700, 'source_power_quote': '700W 60초 가열한다.',
+                    'source_intervals': [{'seconds': 60, 'after': 'stop'}]},
         'sources': ['https://example.org/recipe-a', 'https://example.net/recipe-b'],
         'scenes': [
             {'kind': 'hero', 'title': '치즈 퀘사디아', 'body': '전자레인지면 끝', 'footer': '1인분', 'narration': '전자레인지만 있으면 퀘사디아가 됩니다.', 'english': 'All you need is a microwave.', 'image_prompt': 'Finished cheese quesadilla cut in wedges, no text'},
@@ -264,6 +265,24 @@ class Run(unittest.TestCase):
         with self.assertRaisesRegex(e.Hold, 'kitchen_heating_source'):
             e.verify_source_heat(value)
 
+    def test_good_700w_quote_and_separate_actions_are_required_in_repair_prompt(self):
+        field = plan()
+        field['heating']['source_power_quote'] = '전자레인지 600W에서 60초'
+        with self.assertRaisesRegex(e.Hold,'kitchen_heating_source'):
+            e.verify_source_heat(field)
+        for prompt in (e.PLAN_PROMPT,e.REVISE_PROMPT):
+            self.assertIn('source_power_quote',prompt)
+            self.assertIn('its own non-heating step BEFORE the next heating step',prompt)
+        value = plan()
+        value['heating']['source_intervals'] = [
+            {'seconds':30,'after':'stir'}, {'seconds':30,'after':'stop'},
+        ]
+        heat = {'text':'700W 30초 돌려요.','seconds':30,'appliance':'microwave'}
+        value['steps'] = [
+            heat, {'text':'잘 섞어요.','seconds':0,'appliance':'none'}, dict(heat),
+        ]
+        e.verify_source_heat(value)
+
     def test_revised_amount_guard_does_not_allow_extra_repair_or_upload(self):
         bad = plan()
         bad['ingredients'].append({'name': '우유', 'unit': '밥숟가락', 'amount': 37})
@@ -410,7 +429,7 @@ class PrivateQA(unittest.TestCase):
                 preflight.assert_not_called()
 
     def test_private_qa_uses_production_media_and_never_writes_ledger(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,self.gate), \
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,self.gate), redirect_stdout(io.StringIO()), \
              patch.object(a,'ROOT',Path(tmp)), patch.object(a,'read_ledger',return_value=({},'sha')), \
              patch.object(a,'write_ledger') as write, patch.object(a,'preflight',return_value=('token','playlist')), \
              patch.object(a,'find_existing',return_value=None), \

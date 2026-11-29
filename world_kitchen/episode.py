@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import unicodedata
 from datetime import timedelta
 
 from .ledger import code_for
@@ -43,7 +44,7 @@ Before answering, check every item and fix the plan until all are true:
 3 No brand names anywhere in title, description, ingredients, substitutes, narration, scene text or image_prompt; use generic names (피자치즈, 또띠아).
 4 Measurements: every ingredient amount equals a source amount, converted to the allowed units (1 밥숟가락 = 15ml, 1 찻숟가락 = 5ml, 1 종이컵 = 180ml) for the same servings; ingredients, steps, scene text and narration use the same numbers.
    Use a JSON number, not a string. Amounts must be in (0, 20] for allowed household units except 약간 and (0, 1000] for g. Convert by dividing source milliliters by the chosen unit, never by converting with a different spoon size: 185 ml cannot be 37 밥숟가락 (555 ml). If the same source quantity cannot be expressed accurately and practically under these limits, choose a different source-supported dish instead of rounding or guessing. The ceiling does not make an amount correct on its own.
-5 Heating: heating.basis states the exact quantity from heating.source. For microwave recipes use a source that explicitly states 700W, not a source that only says high. Copy its ordered heating intervals and mandatory stirring/resting into heating.source_intervals and the recipe steps; never merge separate intervals into one continuous heat. State the ordered intervals and required actions in visible step cards and spoken narration; label the paired display times as totals for multi-interval recipes. A 1000W estimate may only derive from an explicitly sourced 700W timing and must be clearly marked as an estimate, not presented as a sourced fact or as continuous heating. Skip a recipe if it cannot fit the visible steps or if a heating step exceeds 600 seconds.
+5 Heating: heating.basis states the exact quantity from heating.source. For microwave recipes the actual cooking instruction must explicitly pair 700 W and the exact time for that quantity. A 600 W instruction is not a 700 W instruction, and a different wattage in a sidebar is not evidence. Provide heating.source_power_quote, copied verbatim from that cooking instruction. Copy its ordered heating intervals and mandatory stirring/resting into heating.source_intervals and the recipe steps; never merge separate intervals into one continuous heat. Put each required between-interval action into its own non-heating step BEFORE the next heating step: heat 30 seconds (microwave), stir (none, 0 seconds), then heat 90 seconds (microwave). Do not put a required stirring action only at the beginning of the next heating step. State the ordered intervals and required actions in visible step cards and spoken narration; label the paired display times as totals for multi-interval recipes. A 1000W estimate may only derive from an explicitly sourced 700W timing and must be clearly marked as an estimate, not presented as a sourced fact or as continuous heating. If no eligible source fits within the step limit, choose another dish or a source-backed rice cooker recipe; do not guess the power.
 6 Korean: short, natural spoken Korean a home cook would say; no translated-sounding phrases; numbers in narration written as they are spoken.
 7 Safety: microwave-safe bowl or plate, loose cover, stir or rest when the source says so, proteins cooked through.
 """
@@ -61,13 +62,13 @@ dish, country, title (Korean, max 40 chars, hook style), description (Korean, 2-
 ingredients: [{name, amount (number), unit (one of 밥숟가락 찻숟가락 종이컵 개 장 줌 꼬집 쪽 팩 봉지 약간 g), substitute (optional Korean-mart substitute)}] 2-8 items,
 korean_mart_note (one sentence), allergens (array),
 steps: [{text, appliance ('microwave' | 'rice_cooker' | 'none'), seconds (integer), mode (rice cooker mode name when appliance is rice_cooker)}] 2-6 steps; a microwave step text must contain its wattage like '700W 90초',
-heating: {source_watts: 700, source_intervals: [{seconds (seconds of one run), after ('stir' | 'rest' | 'stir_rest' | 'stop' | 'continue')}], seconds: {"700": int, "1000": int}, source (one of sources), basis (quantity basis), caveat} (microwave only, else null),
+heating: {source_watts: 700, source_power_quote (verbatim cooking instruction that explicitly states 700 W and the first interval), source_intervals: [{seconds (seconds of one run), after ('stir' | 'rest' | 'stir_rest' | 'stop' | 'continue')}], seconds: {"700": int, "1000": int}, source (one of sources), basis (quantity basis), caveat} (microwave only, else null),
 sources: [https URLs] 2-4,
 scenes: 4-6 scenes in order: first kind 'hero' (finished dish + one-line hook), then 'ingredients', then one or more 'step'/'heating' scenes, then 'finish'. Each scene: kind, title (max 14 chars), body (max 30 chars), footer (max 24 chars), narration (Korean, one or two short sentences, numbers written so they read naturally, never '28, 그램' style), english (subtitle), image_prompt (English, photorealistic food photo of exactly that moment, no text, no people faces, no brand packaging).
 For a microwave dish one heating scene body must show both times in plain seconds exactly matching heating.seconds, like '700W 90초 · 1000W 60초'. Total narration about 150-260 Korean characters.
 """ + CHECKLIST
 
-REVIEW_PROMPT = """You are the independent safety and accuracy reviewer for a Korean home-cooking Short. Open the cited sources. Check: the dish is real and correctly attributed to its country; quantities, the explicit source 700W and every ordered heating interval and between-interval action match the source for the same quantity; reject one continuous heat in place of interrupted heating, and review the viewer-facing sequence in both scene text and spoken narration. An estimate at 1000W must be labeled as such, not presented as a sourced value; every step is safe for a beginner (no egg in shell, metal, sealed container, undercooked protein, rice cooker overfill); no health claims; no real brand names in anything the viewer sees or hears (title, description, ingredients, narration, scene text, images) — a source website's own name or a brand mentioned only inside a cited page is not a problem by itself. For a brand issue name the exact brand and exact viewer-facing field where it appears; do not report possible future exposure as actual exposure; Korean text is natural; measurements are Korean-kitchen friendly. Return ONLY JSON {"status":"PASS"|"FAIL","issues":[{"code":"...","explanation":"..."}]}. FAIL only for a concrete problem; PASS requires an empty issues list."""
+REVIEW_PROMPT = """You are the independent safety and accuracy reviewer for a Korean home-cooking Short. Open the cited sources. Check: the dish is real and correctly attributed to its country; quantities, the explicit source 700W and every ordered heating interval and between-interval action match the source for the same quantity. Find source_power_quote in the actual cooking instructions; wrong or substituted wattage fails, even when duration matches. Reject one continuous heat in place of interrupted heating, and review the viewer-facing sequence in both scene text and spoken narration. An estimate at 1000W must be labeled as such, not presented as a sourced value; every step is safe for a beginner (no egg in shell, metal, sealed container, undercooked protein, rice cooker overfill); no health claims; no real brand names in anything the viewer sees or hears (title, description, ingredients, narration, scene text, images) — a source website's own name or a brand mentioned only inside a cited page is not a problem by itself. For a brand issue name the exact brand and exact viewer-facing field where it appears; do not report possible future exposure as actual exposure; Korean text is natural; measurements are Korean-kitchen friendly. Return ONLY JSON {"status":"PASS"|"FAIL","issues":[{"code":"...","explanation":"..."}]}. FAIL only for a concrete problem; PASS requires an empty issues list."""
 
 # One bounded revision after a FAIL (same idea as the shorts editorial fix): the planner
 # fixes only the flagged issues, then the plan gets ONE fresh independent review.
@@ -81,6 +82,11 @@ def verify_source_heat(plan):
         return
     heating = plan['heating']
     intervals = heating.get('source_intervals')
+    quote = heating.get('source_power_quote')
+    if (not isinstance(quote, str) or not 6 <= len(quote.strip()) <= 300
+            or not re.search(r'(?<!\d)700\s*(?:w(?:atts?)?|와트)(?![A-Za-z])',
+                             unicodedata.normalize('NFKC', quote), re.I)):
+        raise Hold('guard: kitchen_heating_source')
     if heating.get('source_watts') != 700 or not isinstance(intervals, list) or not 1 <= len(intervals) <= 6:
         raise Hold('guard: kitchen_heating_source')
     actions = {'stir': ('저어', '섞'), 'rest': ('쉬', '뜸', '두어', '둬', '둡', '두세', '기다')}
