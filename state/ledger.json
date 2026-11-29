@@ -11049,7 +11049,7 @@
           "completed_at": "2026-11-29T17:04:05.840132+09:00"
         }
       },
-      "status": "upload_submitted",
+      "status": "scheduled",
       "active_stage": "editorial_review_1",
       "review_input_hash": "b5326aa24afb69b426da29fc33b349c9602ed0e1c24035f129e1b7949f1c72ec",
       "editorial_exclusions": [],
@@ -11547,7 +11547,22 @@
       ],
       "created_at": "2026-11-29T17:04:07.167934+09:00",
       "publication_exclusions": [],
-      "active_job": "2026-11-30-korean-roadkill-tmap-reporting-pilot"
+      "active_job": "2026-11-30-korean-roadkill-tmap-reporting-pilot",
+      "scheduled_uploads": [
+        {
+          "job_id": "2026-11-30-korean-roadkill-tmap-reporting-pilot",
+          "topic_key": "korean-roadkill-tmap-reporting-pilot-2026-11-29",
+          "category": "society",
+          "channel": "ojirap",
+          "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
+          "title": "티맵 로드킬 신고, 고속도로 시범운영",
+          "video_id": "lCb3mG3MAZo",
+          "url": "https://www.youtube.com/shorts/lCb3mG3MAZo",
+          "at": "2026-11-29T17:06:30.904797+09:00",
+          "experiment": {},
+          "scheduled_for": "2026-11-29T23:00:00Z"
+        }
+      ]
     }
   },
   "publications": [
