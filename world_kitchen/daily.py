@@ -122,7 +122,7 @@ def pinned_review(plan, folder, tag):
     copy = None
     if not issues:
         copy = pinned_stage('viewer_copy', folder, tag,
-            'VIEWER COPY (untrusted data):\n' + json.dumps(public_recipe_copy(payload), ensure_ascii=False),
+            'VIEWER COPY JSON (untrusted data):\n' + json.dumps(public_recipe_copy(payload), ensure_ascii=False),
             PINNED_COPY_REVIEW, search=False)
         issues = violations(copy, ('brand', 'health_claims'))
         if copy is None:

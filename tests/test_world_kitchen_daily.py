@@ -478,6 +478,7 @@ class PrivateQA(unittest.TestCase):
             self.assertEqual(report['viewer_copy'],clean_copy)
             viewer_call = api.call_args_list[-1]
             self.assertEqual(viewer_call.args[1],a.PINNED_COPY_REVIEW)
+            self.assertIn('json',viewer_call.args[0].lower())
             viewer_copy = json.loads(viewer_call.args[0].split('\n',1)[1])
             self.assertNotIn('sources',viewer_copy)
             self.assertNotIn('heating',viewer_copy)
