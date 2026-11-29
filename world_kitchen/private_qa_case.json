@@ -38,12 +38,12 @@
   ],
   "steps": [
     {
-      "text": "단호박 150g의 씨를 빼고 씻어서 한입 크기로 썰어요.",
+      "text": "손질 단호박 150g을 한입 크기로 썰어요.",
       "appliance": "none",
       "seconds": 0
     },
     {
-      "text": "물 30mL, 육수 농축액 10mL, 일본식 단맛 요리술 5mL, 설탕 계량 작은술 반을 섞어요. 전자레인지용 그릇에 단호박 껍질이 아래로 가게 담고 양념을 부어요.",
+      "text": "물 30mL, 육수 농축액 10mL, 일본식 단맛 요리술 5mL, 설탕 2.5mL(계량 작은술 반)을 섞어요. 전자레인지용 그릇에 단호박 껍질이 아래로 가게 담고 양념을 부어요.",
       "appliance": "none",
       "seconds": 0
     },
@@ -53,7 +53,7 @@
       "seconds": 240
     },
     {
-      "text": "장갑을 끼고 그릇을 꺼낸 뒤, 뜨거운 김이 얼굴과 손을 향하지 않게 먼 쪽부터 랩을 천천히 열어요. 단호박이 부드럽게 익었는지 확인해요. 익은 단호박을 잠시 두어 양념이 배게 해요.",
+      "text": "익은 단호박을 잠시 두어 양념이 배게 해요. 안전 안내: 그릇은 장갑을 끼고 꺼내고, 먼 쪽부터 랩을 천천히 열어 김을 피하세요. 익은 정도를 확인하세요.",
       "appliance": "none",
       "seconds": 0
     }
@@ -72,7 +72,7 @@
       "1000": 168
     },
     "source": "https://recipe.rakuten.co.jp/recipe/1330051933/",
-    "basis": "1~2인분 원문(영상 2인분 반찬), 손질 단호박 150g·물 30mL·육수 농축액 10mL·일본식 단맛 요리술 5mL·설탕 계량 작은술 반. 원문 700W 4~4분 30초 중 시작값 4분.",
+    "basis": "1~2인분 원문(영상 2인분 반찬), 손질 단호박 150g·물 30mL·육수 농축액 10mL·일본식 단맛 요리술 5mL·설탕 2.5mL(계량 작은술 반). 원문 700W 4~4분 30초 중 시작값 4분.",
     "caveat": "1000W 168초는 4분 기준 환산 추정치예요. 기기에 따라 익은 정도를 확인하세요."
   },
   "sources": [
@@ -93,7 +93,7 @@
       "kind": "ingredients",
       "title": "준비할 재료",
       "body": "단호박 150g, 물 30mL",
-      "footer": "농축 육수 10mL·요리술 5mL·설탕 ½작은술",
+      "footer": "농축 육수 10mL·요리술 5mL·설탕 2.5mL",
       "narration": "손질 단호박 백오십 그램과 물 삼십 밀리리터. 육수 농축액 십 밀리리터, 단맛 나는 요리술 오 밀리리터에 설탕은 작은술 반이에요.",
       "english": "Kabocha, water, light-colored Japanese concentrated stock, sweet Japanese cooking wine and half a teaspoon of sugar.",
       "image_prompt": "Cutting board with kabocha and a few small unlabeled ceramic dishes with clear liquids and plain sugar, no text"
@@ -121,7 +121,7 @@
       "title": "달큰한 단호박조림",
       "body": "먼 쪽부터 랩을 열어요",
       "footer": "포슬한 단호박 한입",
-      "narration": "장갑을 끼고 먼 쪽부터 랩을 천천히 열어요. 살짝 두면 양념이 배어들어요.",
+      "narration": "여기서 안전 주의. 장갑을 끼고 먼 쪽부터 랩을 열어요. 잠깐 두면 양념이 배어들어요.",
       "english": "Use gloves, open the far edge first, and let the seasoning soak in.",
       "image_prompt": "Macro food photograph of a fork gently separating a tender glazed piece of kabocha, warm natural daylight, no person or printed label, no text"
     }
