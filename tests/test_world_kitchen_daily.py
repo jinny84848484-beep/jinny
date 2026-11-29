@@ -400,6 +400,20 @@ class Run(unittest.TestCase):
         self.assertEqual(self.writes, ['planning', 'upload_submitted', 'scheduled'])
         self.assertEqual(self.store[DAY]['dish'], '퀘사디아')
 
+class ImageProvider(unittest.TestCase):
+    def test_supported_single_image_request_with_explicit_quality_and_size(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+                os.environ, {'OPENAI_API_KEY': 'offline-fake'}, clear=True), patch.object(
+                yt, 'http', return_value={'data':[{'b64_json':'cG5n'}]}) as api:
+            output = Path(tmp) / 'example.png'
+            yt.openai_image('Photorealistic cooking scene', output)
+            self.assertEqual(output.read_bytes(), b'png')
+            self.assertEqual(api.call_args.args[1], {
+                'model':'gpt-image-2.6-flare', 'prompt':'Photorealistic cooking scene',
+                'size':'1024x1024', 'quality':'low', 'complexity':'low', 'n':1})
+            api.assert_called_once()
+
+
 class OAuthShape(unittest.TestCase):
     GOOD = {'channel_id': 'UCkuz6ra5_hZ1MSAbFthqDcg', 'client_id': '123456789000-testfixture.apps.googleusercontent.com',
             'client_secret': 'GOCSPX-' + secrets.token_hex(12), 'refresh_token': '1//' + secrets.token_hex(24)}
