@@ -11049,7 +11049,7 @@
           "completed_at": "2026-11-29T17:04:05.840132+09:00"
         }
       },
-      "status": "rendered",
+      "status": "upload_submitted",
       "active_stage": "editorial_review_1",
       "review_input_hash": "b5326aa24afb69b426da29fc33b349c9602ed0e1c24035f129e1b7949f1c72ec",
       "editorial_exclusions": [],
