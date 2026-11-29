@@ -307,6 +307,27 @@ class Run(unittest.TestCase):
         self.assertEqual(self.store[DAY]['reason'],
                          'guard: kitchen_heating_source (replacement reused rejected source)')
 
+    def test_interstage_addition_is_continue_not_terminal_stop(self):
+        # Nov 29 attempt 2: the replacement matched the 90+60s source
+        # durations but encoded both intervals as terminal, blocking before media.
+        value = plan()
+        value['heating']['source_intervals'] = [
+            {'seconds': 90, 'after': 'stop'}, {'seconds': 60, 'after': 'stop'},
+        ]
+        value['heating']['seconds'] = {'700': 150, '1000': 105}
+        value['steps'] = [
+            {'text': '700W 90초 돌려요.', 'seconds': 90, 'appliance': 'microwave'},
+            {'text': '양념한 달걀물을 부어요.', 'seconds': 0, 'appliance': 'none'},
+            {'text': '700W 60초 돌려요.', 'seconds': 60, 'appliance': 'microwave'},
+        ]
+        with self.assertRaisesRegex(e.Hold, 'kitchen_heating_sequence'):
+            e.verify_source_heat(value)
+        value['heating']['source_intervals'][0]['after'] = 'continue'
+        e.verify_source_heat(value)
+        for prompt in (e.PLAN_PROMPT, e.REPLAN_PROMPT, e.REVISE_PROMPT):
+            self.assertIn('Never put "stop" on a non-final interval', prompt)
+            self.assertIn('the addition in its own appliance="none", seconds=0 step', prompt)
+
     def test_good_700w_quote_and_separate_actions_are_required_in_repair_prompt(self):
         field = plan()
         field['heating']['source_power_quote'] = '전자레인지 600W에서 60초'
