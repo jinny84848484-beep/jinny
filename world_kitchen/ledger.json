@@ -31,9 +31,14 @@
     ]
   },
   "2026-11-29": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261129",
-    "started_at": "2026-11-29T17:37:47.911868+09:00"
+    "started_at": "2026-11-29T17:37:47.911868+09:00",
+    "reason": "guard: kitchen_heating_source",
+    "rejected_dishes": [
+      "스파니시 오믈렛",
+      "크로크무슈"
+    ]
   }
 }
