@@ -11577,6 +11577,19 @@
         }
       ],
       "completed_at": "2026-11-29T17:08:50.429287+09:00"
+    },
+    "2026-12-01": {
+      "scheduled_for": "2026-11-30T23:00:00Z",
+      "checkpoints": {
+        "research": {
+          "status": "submitted",
+          "request_hash": "c88cff4ef6cda2672e7701acf62e0e29dbab901aa4d6661fed91bc6e0a9bec62",
+          "attempts": 1,
+          "at": "2026-11-30T17:28:45.197648+09:00"
+        }
+      },
+      "status": "research_submitted",
+      "active_stage": "research"
     }
   },
   "publications": [
