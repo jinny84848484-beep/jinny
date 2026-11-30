@@ -12317,6 +12317,20 @@
       "url": "https://www.youtube.com/shorts/iEEjXeJfPNA",
       "at": "2026-11-27T00:54:05.551849+09:00",
       "experiment": {}
+    },
+    {
+      "job_id": "2026-11-30-korean-roadkill-tmap-reporting-pilot",
+      "topic_key": "korean-roadkill-tmap-reporting-pilot-2026-11-29",
+      "category": "society",
+      "channel": "ojirap",
+      "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
+      "title": "티맵 로드킬 신고, 고속도로 시범운영",
+      "video_id": "lCb3mG3MAZo",
+      "url": "https://www.youtube.com/shorts/lCb3mG3MAZo",
+      "at": "2026-11-30T08:00:10+09:00",
+      "experiment": {},
+      "scheduled_for": "2026-11-29T23:00:00Z",
+      "verified_at": "2026-11-30T17:28:37.699963+09:00"
     }
   ],
   "additional_sessions": {
