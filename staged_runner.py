@@ -19,6 +19,56 @@ from staged_transfer import MAX_BYTES, canonical, create_receiver
 REPOSITORY = 'jinny84848484-beep/jinny'
 START_STATES = {'draft_validation_failed', 'research_completed_unusable', 'editorial_review_failed'}
 
+DEC1_MODE = 'stage_dec1_reserved_recovery'
+DEC1_DAY = '2026-12-01'
+DEC1_PRIOR_DAY = '2026-11-30'
+DEC1_NAMESPACE = 'dec1_reserved_recovery'
+DEC1_RECORD_HASH = '30ff8d87ae1438967f53b03ef8d28561b7dc40dc0583136075701f919358a91f'
+DEC1_PAYLOAD_HASH = 'ef47a7ae7b8c7860d51e102e16cf588c5d58b22582d3e69be5260a7587c49867'
+DEC1_PHOTOS = {
+    'seoul-seasonal-diesel-grade-five-2026': (
+        'File:View of Night Traffic from Above in Seoul-4.jpg',
+        'File:Car exhaust pipe is visible on a vehicle in a junkyard.jpg',
+    ),
+    'winter-home-gas-cashback-2026': ('File:HouseholdGasMeter.jpg', 'File:Gasboiler.JPG'),
+}
+DEC1_TOPICS = frozenset(DEC1_PHOTOS)
+
+
+def dec1_window(now, *, minimum_minutes=5):
+    if (now.date().isoformat() not in {DEC1_PRIOR_DAY, DEC1_DAY}
+            or c.morning_release(DEC1_DAY) <= now + c.dt.timedelta(minutes=minimum_minutes)):
+        raise RuntimeError('Dec 1 reserve recovery window closed')
+    return c.morning_release(DEC1_DAY)
+
+
+def assert_dec1_no_conflicts(ledger, record):
+    publish_at = c.morning_release(DEC1_DAY)
+    if (record.get('scheduled_for') != c.youtube_time(publish_at)
+            or record.get('scheduled_uploads')
+            or any(row.get('channel') == 'ojirap' and (
+                str(row.get('job_id', '')).startswith(DEC1_DAY + '-')
+                or str(row.get('at', '')).startswith(DEC1_DAY))
+                for row in ledger.get('publications', []))
+            or any(row.get('production_date') == DEC1_DAY
+                for row in ledger.get('additional_batches', {}).values())):
+        raise RuntimeError('Dec 1 reservation identity or duplicate conflict')
+    c.assert_no_unresolved_additional(ledger)
+
+
+def assert_dec1_reviewed_pair(ledger, jobs):
+    record = ledger['days'][DEC1_DAY]
+    assert_dec1_no_conflicts(ledger, record)
+    approved = record.get('jobs') or []
+    if (record.get('status') != 'reviewed' or record.get('editorial_exclusions')
+            or len(approved) != 2
+            or {job.get('id') for job in approved} != {job['id'] for job in jobs}):
+        raise RuntimeError('Dec 1 reserve requires both fresh stories to pass')
+    decision = c.parse_editorial_review(record['review'], approved, record['media'])
+    if decision['status'] != 'PASS':
+        raise RuntimeError('Dec 1 reserve requires both fresh stories to pass')
+
+
 
 STAGES = ('journal_start', 'await_envelope', 'decrypt_envelope', 'offline_validation', 'preflight',
           'review_marker', 'editorial_review', 'publish')
@@ -79,12 +129,17 @@ def session_record(announcement):
     return {k: announcement[k] for k in ('run_id', 'run_attempt', 'day', 'session_id')}
 
 
-def assert_waiting(ledger, day, identity):
+def assert_waiting(ledger, day, identity, *, reserved=False):
     record = ledger['days'].get(day, {})
     if (record.get('status') != 'staged_waiting' or record.get('retry_hold') is not True
             or record.get('staging') != identity or record.get('jobs')
-            or c.p.now().date().isoformat() != day):
+            or (not reserved and c.p.now().date().isoformat() != day)):
         raise RuntimeError('Staged journal changed; reconcile before retrying')
+    if reserved:
+        dec1_window(c.p.now())
+        assert_dec1_no_conflicts(ledger, record)
+        if record.get(DEC1_NAMESPACE, {}).get('identity') != identity:
+            raise RuntimeError('Dec 1 staged marker changed; reconcile before retrying')
     return record
 
 
@@ -162,12 +217,23 @@ def fetch_envelope(path, *, max_bytes=MAX_BYTES):
         raise RuntimeError('Staged envelope metadata rejected') from None
 
 
-def run_staged():
+def run_staged(*, reserved=False):
     run, attempt, signing_key = run_context()
-    day = c.p.now().date().isoformat()
+    now = c.p.now()
+    day = DEC1_DAY if reserved else now.date().isoformat()
+    if reserved and (os.environ.get('RUN_MODE') != DEC1_MODE or attempt != '1'):
+        raise RuntimeError('Dec 1 reserve requires an explicit first-run owner dispatch')
+    publish_at = dec1_window(now, minimum_minutes=50) if reserved else None
     ledger, sha = c.journal_get()
     record = ledger['days'].get(day, {})
-    assert_staged_start(record, day, c.p.now().date().isoformat())
+    if reserved:
+        if c.fingerprint(record) != DEC1_RECORD_HASH:
+            raise RuntimeError('Dec 1 prior hold no longer matches the approved record')
+        assert_dec1_no_conflicts(ledger, record)
+        # The exact approved hold may be staged the prior evening, never published then.
+        assert_staged_start(record, day, day)
+    else:
+        assert_staged_start(record, day, now.date().isoformat())
     receiver = create_receiver(REPOSITORY, run, attempt, day, signing_key)
     identity = session_record(receiver.announcement)
     path = 'state/staging/' + run + '-' + attempt + '.json'
@@ -176,6 +242,11 @@ def run_staged():
         record.setdefault('staging_history', []).append({
             'previous_status': record['status'], **identity, 'at': c.p.now().isoformat()})
         record.update(status='staged_waiting', retry_hold=True, staging=identity)
+        if reserved:
+            record[DEC1_NAMESPACE] = {
+                'identity': identity, 'previous_record_hash': DEC1_RECORD_HASH,
+                'previous_editorial_diagnostic': copy.deepcopy(record['editorial_diagnostic']),
+            }
         c.journal_put(ledger, sha)  # Failure leaves original hold; no key is exposed.
         print('Staged public session: ' + json.dumps(receiver.announcement, sort_keys=True), flush=True)
         print('Staged ciphertext path: ' + path, flush=True)
@@ -188,15 +259,26 @@ def run_staged():
                 jobs = receiver.receive(envelope)['jobs']
                 stage = 'offline_validation'
                 ledger, sha = c.journal_get()
-                assert_waiting(ledger, day, identity)
+                assert_waiting(ledger, day, identity, reserved=reserved)
                 validate_staged(jobs, day, ledger)
+                if reserved and (
+                    c.fingerprint({'jobs':jobs}) != DEC1_PAYLOAD_HASH
+                    or {job['topic_key'] for job in jobs} != DEC1_TOPICS
+                    or any(tuple(job.get('visual_source_titles', ())) != DEC1_PHOTOS[job['topic_key']] for job in jobs)
+                ):
+                    raise RuntimeError('Dec 1 sealed inputs differ from the approved brief')
                 # Read-only checks occur only after the input passes offline guards.
                 stage = 'preflight'
+                if not reserved:
+                    if c.p.now().date().isoformat() != day:
+                        raise RuntimeError('Staged batch expired before preflight')
+                else:
+                    dec1_window(c.p.now())
                 c.preflight()
                 stage = 'review_marker'
                 # Re-read immediately before the durable one-shot review marker.
                 ledger, sha = c.journal_get()
-                record = assert_waiting(ledger, day, identity)
+                record = assert_waiting(ledger, day, identity, reserved=reserved)
                 slots=validate_staged(jobs, day, ledger)
                 record.update(status='staged_review_submitted', retry_hold=True,
                               staging_envelope_blob=blob)
@@ -204,9 +286,24 @@ def run_staged():
                 # Existing source evidence, independent factual, media/license,
                 # channel, credit, narration, renderer and publication checks.
                 stage = 'editorial_review'
-                sha = c.review_jobs(ledger, sha, day, jobs, slots=slots)
-                stage = 'publish'
-                c.publish_reviewed(ledger, sha, day, slots=slots)
+                if reserved:
+                    sha = c.review_jobs(
+                        ledger, sha, day, jobs, slots=slots, photo_only=True,
+                        correction_namespace=DEC1_NAMESPACE,
+                    )
+                    stage = 'publish'
+                    assert_dec1_reviewed_pair(ledger, jobs)
+                    def enforce_reservation_window(name):
+                        if name not in {'publication_marker', 'completion_marker'}:
+                            dec1_window(c.p.now())
+                    c.publish_reviewed(
+                        ledger, sha, day, slots=slots, publish_at=publish_at,
+                        stage_callback=enforce_reservation_window,
+                    )
+                else:
+                    sha = c.review_jobs(ledger, sha, day, jobs, slots=slots)
+                    stage = 'publish'
+                    c.publish_reviewed(ledger, sha, day, slots=slots)
                 return
             time.sleep(15)
         raise RuntimeError('Staged input expired; hold remains')
