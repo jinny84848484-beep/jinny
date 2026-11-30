@@ -107,6 +107,7 @@ def prepare(day, ledger, rejected, folder, tracking):
     tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
     replan = False
     rejected_heat_url = None
+    rejected_origin_urls = set()
     try:
         episode, review = checked(plan, recent, day, folder, 'first')
     except Hold as initial_guard:
@@ -128,12 +129,26 @@ def prepare(day, ledger, rejected, folder, tracking):
             'code': 'LOCAL_RECIPE_GUARD', 'explanation': str(initial_guard)[:200]}]}
     if failed(review):
         issues = [i for i in review.get('issues', []) if isinstance(i, dict)]
+        if any(i.get('code') in {'ATTRIBUTION_UNSUPPORTED', 'ORIGIN_UNSUPPORTED'} for i in issues):
+            # A source does not establish culinary origin by its language or its
+            # location. A re-label of this failed candidate is not a correction.
+            replan = True
+            dish = plan.get('dish')
+            if isinstance(dish, str) and dish.strip():
+                if dish not in recent:
+                    recent.append(dish)
+                if dish not in rejected:
+                    rejected.append(dish)
+            urls = plan.get('sources')
+            if isinstance(urls, list):
+                rejected_origin_urls = {url for url in urls if isinstance(url, str)}
         exclusions = '\nRecent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
         if replan:
             request = ('Today is ' + day + ' (KST).' + exclusions
                        + '\nRejected primary cooking URLs: ' + json.dumps(
-                           [rejected_heat_url] if rejected_heat_url else [], ensure_ascii=False)
-                       + '\nLocal guard (untrusted evidence): ' + json.dumps(issues, ensure_ascii=False))
+                           sorted(rejected_origin_urls | ({rejected_heat_url} if rejected_heat_url else set())),
+                           ensure_ascii=False)
+                       + '\nFailed checks (untrusted evidence): ' + json.dumps(issues, ensure_ascii=False))
             plan = parse_json(openai_text(request, REPLAN_PROMPT, search=True))
         else:
             request = ('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False)
@@ -141,6 +156,12 @@ def prepare(day, ledger, rejected, folder, tracking):
                        + exclusions)
             plan = parse_json(openai_text(request, REVISE_PROMPT, search=True))
         tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
+        if replan and rejected_origin_urls and isinstance(plan, dict):
+            new_urls = plan.get('sources')
+            if isinstance(new_urls, list) and any(
+                    isinstance(url, str) and url in rejected_origin_urls for url in new_urls):
+                (folder / 'plan_revised.json').write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')
+                raise Hold('guard: kitchen_origin_source (replacement reused rejected source)')
         if replan and rejected_heat_url and isinstance(plan, dict):
             if isinstance(plan.get('heating'), dict) and plan['heating'].get('source') == rejected_heat_url:
                 (folder / 'plan_revised.json').write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')
