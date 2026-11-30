@@ -21,7 +21,8 @@ import hashlib
 import json
 import os
 import sys
-from datetime import datetime
+import unicodedata
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -56,10 +57,25 @@ def failed(review):
     return review.get('status') != 'PASS' or bool(review.get('issues'))
 
 
+def dish_key(dish):
+    """Normalize names and known translations without equating all omelettes."""
+    if not isinstance(dish, str):
+        return ''
+    name = ''.join(c for c in unicodedata.normalize('NFKD', dish).casefold() if c.isalnum())
+    if name in {
+        ''.join(c for c in unicodedata.normalize('NFKD', alias).casefold() if c.isalnum())
+        for alias in ('스페인풍 오믈렛', '스페인식 오믈렛', '스파니시 오믈렛', '스페인 오믈렛',
+                      'Spanish omelette', 'Spanish omelet', 'tortilla española', 'tortilla de patatas')
+    }:
+        return 'spanishpotatoomelette'
+    return name
+
+
 def checked(plan, recent, day, folder, tag):
     """Guard a plan, then get one independent review; both files are kept for the CEO."""
     (folder / ('plan_' + tag + '.json')).write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')
-    if plan.get('dish') in recent:
+    key = dish_key(plan.get('dish'))
+    if key and any(key == dish_key(dish) for dish in recent):
         raise Hold('dish repeats a recent episode')
     episode = build_episode(plan, day, folder)
     verify_source_heat(plan)
@@ -78,8 +94,15 @@ def rejected_dishes(record):
 
 def prepare(day, ledger, rejected, folder, tracking):
     recent = list(recent_dishes(ledger))
+    # Failed plans are not published dishes, but a short cooldown prevents
+    # spending repeated attempts on the same unsupported cooking method.
+    first = (date.fromisoformat(day) - timedelta(days=7)).isoformat()
+    for prior, record in sorted(ledger.items()):
+        if first <= prior < day and isinstance(record, dict):
+            recent.extend(dish for dish in rejected_dishes(record) if dish not in recent)
     recent.extend(dish for dish in rejected if dish not in recent)
-    plan = parse_json(openai_text('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False),
+    plan = parse_json(openai_text('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
+                                  + ('\nTreat translated names and spelling variants as the same dish.' if recent else ''),
                                   PLAN_PROMPT, search=True))
     tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
     replan = False
@@ -243,3 +266,4 @@ if __name__ == '__main__':
     except (RuntimeError, Hold) as exc:
         print('World Kitchen stopped: ' + str(exc)[:300], file=sys.stderr, flush=True)
         sys.exit(1)
+
