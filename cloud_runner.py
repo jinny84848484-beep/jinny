@@ -176,7 +176,7 @@ class CompletedResearchUnusable(RuntimeError):
         self.result={'text':output,'sources':evidence}
 
 
-PROVIDER_STAGES=frozenset({'editorial_review_0_date_clarification_v1','editorial_review_1_date_clarification_v1','editorial_review_1_policy_recheck','research','research_repair','research_repair_2','draft','narration_correction','editorial_review',*(f'editorial_review_{i}' for i in range(4)),*(f'editorial_review_{i}_fixed' for i in range(4)),*(f'editorial_fix_{i}' for i in range(4))})
+PROVIDER_STAGES=frozenset({'editorial_review_0_dec1_reserved_recovery','editorial_review_1_dec1_reserved_recovery','editorial_review_0_date_clarification_v1','editorial_review_1_date_clarification_v1','editorial_review_1_policy_recheck','research','research_repair','research_repair_2','draft','narration_correction','editorial_review',*(f'editorial_review_{i}' for i in range(4)),*(f'editorial_review_{i}_fixed' for i in range(4)),*(f'editorial_fix_{i}' for i in range(4))})
 
 def fingerprint(value):
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
@@ -1209,9 +1209,24 @@ def fix_story_once(ledger,sha,day,index,jobs,issues,*,provider=None):
 def review_jobs(ledger,sha,day,jobs,*,slots=None,cached_only=False,policy_recheck=False,correction_namespace=None,photo_only=False):
     p.assert_active_news_jobs(jobs)
     record=ledger['days'][day]
-    if correction_namespace is not None:
+    def check_correction_scope():
+        if correction_namespace is None:
+            return
+        if correction_namespace == 'dec1_reserved_recovery':
+            from staged_runner import DEC1_DAY, DEC1_MODE, DEC1_RECORD_HASH, dec1_window, assert_dec1_no_conflicts
+            marker = record.get(correction_namespace, {})
+            if (os.environ.get('RUN_MODE') != DEC1_MODE or day != DEC1_DAY or not photo_only
+                    or record.get('status') != 'staged_review_submitted'
+                    or marker.get('previous_record_hash') != DEC1_RECORD_HASH
+                    or marker.get('identity') != record.get('staging') or not record.get('staging')):
+                raise ValueError('Correction review scope mismatch')
+            dec1_window(p.now())
+            assert_dec1_no_conflicts(ledger, record)
+            return
         if correction_namespace != 'date_clarification_v1' or not record.get('date_clarification') or os.environ.get('RUN_MODE') != 'clarify_date_20261115' or day != p.now().date().isoformat():
             raise ValueError('Correction review scope mismatch')
+
+    check_correction_scope()
     review_hash_key = 'review_input_hash' if correction_namespace is None else correction_namespace + '_input_hash'
     file_suffix = '' if correction_namespace is None else '-' + correction_namespace
     # Verification stamps are assigned after the independent review, not presented
@@ -1234,6 +1249,8 @@ def review_jobs(ledger,sha,day,jobs,*,slots=None,cached_only=False,policy_rechec
         media=saved_request['images']
     else:
         media=review_candidates(jobs,photo_only=True) if photo_only else review_candidates(jobs)
+        if correction_namespace == 'dec1_reserved_recovery':
+            media = {key: relevant_media.contextual(value) for key,value in media.items()}
         saved_request={'jobs':review_jobs_input,'images':media}
         p.write(path,saved_request);record[review_hash_key]=fingerprint(saved_request)
     decisions=[];selection={};issues=[];review_sources=[];graphics_media={}
@@ -1271,7 +1288,7 @@ Return ONLY JSON with exactly status, issues, selection. status is PASS or FAIL.
             if stage is None:
                 stage='editorial_review_'+str(index)
                 if correction_namespace:
-                    if day != p.now().date().isoformat():raise ValueError('Correction date changed before review')
+                    check_correction_scope()
                     stage += '_' + correction_namespace
                 if policy_recheck and index==1:
                     from editorial_policy_recheck import CLARIFICATION
@@ -1366,7 +1383,7 @@ Return ONLY JSON with exactly status, issues, selection. status is PASS or FAIL.
     validate_batch(jobs,day,recent_topics(ledger),slots=slots)
     record['editorial_exclusions']=exclusions
     if fixes:record['editorial_fixes']=fixes
-    record.update(status='reviewed',retry_hold=cached_only,jobs=jobs,media=media,review=json.dumps({'status':'PASS','issues':[],'selection':selection}),review_source_urls=[s.get('url') for s in review_sources],created_at=p.now().isoformat())
+    record.update(status='reviewed',retry_hold=(cached_only or correction_namespace == 'dec1_reserved_recovery'),jobs=jobs,media=media,review=json.dumps({'status':'PASS','issues':[],'selection':selection}),review_source_urls=[s.get('url') for s in review_sources],created_at=p.now().isoformat())
     sha=journal_put(ledger,sha)
     return sha
 
@@ -1495,7 +1512,7 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
     record['status']='complete';record['completed_at']=p.now().isoformat();journal_put(ledger,sha)
 
 if __name__=='__main__':
-    a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','produce','schedule_tomorrow','stage_produce','expire_stale_additional']);args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','produce','schedule_tomorrow','stage_produce','stage_dec1_reserved_recovery','expire_stale_additional']);args=a.parse_args()
     try:
         if args.mode=='preflight':preflight()
         elif args.mode=='produce':produce()
@@ -1503,7 +1520,7 @@ if __name__=='__main__':
         elif args.mode=='expire_stale_additional':expire_stale_additional()
         else:
             from staged_runner import run_staged
-            run_staged()
+            run_staged(reserved=True) if args.mode=='stage_dec1_reserved_recovery' else run_staged()
     except Exception as exc:
         # Provider response bodies and credentials never go into Actions logs.
         print('Automation stopped: '+str(exc)[:250],file=sys.stderr);sys.exit(1)
