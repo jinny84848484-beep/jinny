@@ -41,5 +41,11 @@
       "전자레인지 치쿠와동"
     ],
     "reason": "guard: kitchen_heating_sequence"
+  },
+  "2026-11-30": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261130",
+    "started_at": "2026-11-30T17:27:16.240252+09:00"
   }
 }
