@@ -425,6 +425,55 @@ class Run(unittest.TestCase):
         self.assertEqual(self.store[DAY]['attempts'], 2)
         self.assertEqual(self.writes, ['planning', 'held', 'planning', 'held'])
 
+    def test_missing_origin_replans_but_cannot_relabel_same_sources(self):
+        first = plan()
+        replacement = copy.deepcopy(first)
+        replacement.update(dish='다른 테스트 요리', country='Japan')
+        failure = {'status': 'FAIL', 'issues': [{'code': 'ATTRIBUTION_UNSUPPORTED',
+                   'explanation': 'Recipe source does not establish country.'}]}
+        responses = iter(map(json.dumps, (first, failure, replacement)))
+        calls = []
+
+        def text(prompt, instructions, **kwargs):
+            calls.append((prompt, instructions))
+            return next(responses)
+
+        result, _ = self.quiet(preflight=lambda: ('t', 'UU'), find_existing=lambda *x: None,
+                               openai_text=text, openai_image=lambda *x: self.fail('no images'),
+                               upload=lambda *x: self.fail('no upload'))
+        self.assertEqual(result, 'held')
+        self.assertEqual([call[1] for call in calls], [e.PLAN_PROMPT, e.REVIEW_PROMPT, e.REPLAN_PROMPT])
+        self.assertIn(first['dish'], calls[-1][0])
+        self.assertTrue(all(url in calls[-1][0] for url in first['sources']))
+        self.assertIn('kitchen_origin_source', self.store[DAY]['reason'])
+
+    def test_replacement_dish_and_sources_still_get_independent_review(self):
+        first = plan()
+        replacement = copy.deepcopy(first)
+        replacement.update(dish='다른 테스트 요리',
+                           sources=['https://example.org/new-a', 'https://example.net/new-b'])
+        replacement['heating']['source'] = replacement['sources'][0]
+        rejected = []
+        calls = []
+        responses = iter(map(json.dumps, (first,
+            {'status': 'FAIL', 'issues': [{'code': 'ORIGIN_UNSUPPORTED'}]},
+            replacement, {'status': 'PASS', 'issues': []})))
+
+        def text(prompt, instructions, **kwargs):
+            calls.append(instructions)
+            return next(responses)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(a, 'openai_text', side_effect=text):
+            episode = a.prepare(DAY, {}, rejected, Path(folder), {})
+        self.assertEqual(episode['dish'], replacement['dish'])
+        self.assertEqual(rejected, [first['dish']])
+        self.assertEqual(calls, [e.PLAN_PROMPT, e.REVIEW_PROMPT, e.REPLAN_PROMPT, e.REVIEW_PROMPT])
+
+    def test_generic_appliance_and_recipe_term_not_a_brand(self):
+        self.assertIn('generic appliance and ingredient terms', e.REVIEW_PROMPT)
+        self.assertIn('렌지', e.REVIEW_PROMPT)
+        self.assertIn('pizza sauce is 피자 소스, not tomato sauce', e.PLAN_PROMPT)
+
     def test_planner_checklist_covers_review_failures(self):
         for words in ('brand or manufacturer site', 'Attribution', 'No brand names', 'Measurements', 'heating.basis', 'natural spoken Korean'):
             self.assertIn(words, e.PLAN_PROMPT)
