@@ -43,9 +43,13 @@
     "reason": "guard: kitchen_heating_sequence"
   },
   "2026-11-30": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261130",
-    "started_at": "2026-11-30T17:27:16.240252+09:00"
+    "started_at": "2026-11-30T17:27:16.240252+09:00",
+    "reason": "guard: kitchen_heating_source",
+    "rejected_dishes": [
+      "스페인풍 오믈렛"
+    ]
   }
 }
