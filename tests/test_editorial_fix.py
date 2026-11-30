@@ -35,7 +35,7 @@ def fixed_payload(job, **override):
 
 
 class EditorialFix(unittest.TestCase):
-    def run_review(self, first_codes, *, fix=None, second=None, enabled=True):
+    def run_review(self, first_codes, *, fix=None, second=None, enabled=True, photo_only=False):
         """first_codes: job_id -> code for the first review. second: job_id -> 'PASS'|'FAIL' after a fix."""
         jobs = ojirap_jobs()
         media = {}
@@ -55,7 +55,13 @@ class EditorialFix(unittest.TestCase):
             rounds = calls['review'].count(job['id'])
             fail = job['id'] in first_codes and (rounds == 1 or (second or {}).get(job['id']) == 'FAIL')
             if fail:
-                return json.dumps({'status': 'FAIL', 'issues': [{'code': first_codes[job['id']], 'job_index': 0, 'scene_index': 1, 'explanation': 'Claim not in sources.'}], 'selection': {}}), URLS
+                codes = first_codes[job['id']]
+                if isinstance(codes, str):
+                    codes = [codes]
+                return json.dumps({'status': 'FAIL', 'issues': [
+                    {'code': code, 'job_index': 0,
+                     'scene_index': -1 if code == 'insufficient_media' else 1,
+                     'explanation': 'Claim not in sources.'} for code in codes], 'selection': {}}), URLS
             return json.dumps({'status': 'PASS', 'issues': [], 'selection': {job['id']: [job['id'] + 'ab'[i % 2] for i in range(len(job['scenes']))]}}), URLS
 
         ledger = {'days': {DAY: {}}, 'publications': []}
@@ -67,7 +73,7 @@ class EditorialFix(unittest.TestCase):
                 patch.object(c, 'editorial_fix_enabled', return_value=enabled), \
                 patch.object(c.daily_graphics, 'enabled', return_value=False), redirect_stdout(io.StringIO()):
             try:
-                c.review_jobs(ledger, 'sha', DAY, jobs)
+                c.review_jobs(ledger, 'sha', DAY, jobs, photo_only=photo_only)
             except RuntimeError as exc:
                 error = exc
         return jobs, ledger['days'][DAY], calls, error
@@ -105,6 +111,44 @@ class EditorialFix(unittest.TestCase):
                 jobs, record, calls, error = self.run_review({failing: code})
                 self.assertEqual(calls['fix'], [])
                 self.assertEqual([e['job_id'] for e in record['editorial_exclusions']], [failing])
+
+    def test_photo_production_repairs_one_sourced_story_and_excludes_other(self):
+        a, b = [j['id'] for j in ojirap_jobs()]
+        _, record, calls, error = self.run_review(
+            {a: 'factual_claim', b: ['factual_claim', 'insufficient_media']}, photo_only=True)
+        self.assertIsNone(error)
+        self.assertEqual(calls['fix'], [a])
+        self.assertEqual(calls['review'], [a, b, a])
+        self.assertEqual([row['job_id'] for row in record['editorial_exclusions']], [b])
+        self.assertEqual(record['editorial_fixes'][0]['result'], 'PASS')
+
+    def test_photo_production_failed_recheck_preserves_audit_and_hold(self):
+        a, b = [j['id'] for j in ojirap_jobs()]
+        _, record, calls, error = self.run_review(
+            {a: 'factual_claim', b: ['factual_claim', 'insufficient_media']},
+            second={a: 'FAIL'}, photo_only=True)
+        self.assertIsNotNone(error)
+        self.assertTrue(record['retry_hold'])
+        self.assertEqual(calls['fix'], [a])
+        self.assertEqual(record['editorial_fixes'][0]['result'], 'FAIL')
+        self.assertNotIn('jobs', record)
+
+    def test_photo_production_never_repairs_unscoped_claims(self):
+        job = ojirap_jobs()[0]
+        issue = {'code': 'factual_claim', 'scene_index': -1, 'explanation': 'Unscoped.'}
+        self.assertFalse(c.fixable_review_issues(job, [issue], photo_only=True))
+        issue.update(scene_index=0, explanation='')
+        self.assertFalse(c.fixable_review_issues(job, [issue], photo_only=True))
+
+    def test_photo_collection_isolates_story_with_insufficient_candidates(self):
+        a, b = ojirap_jobs()
+        with patch.object(c.daily_graphics, 'enabled', return_value=False), patch.object(
+            c.relevant_media, 'candidates',
+            side_effect=[c.relevant_media.InsufficientCandidates('missing'), {'b': {}}],
+        ) as candidates:
+            self.assertEqual(c.review_candidates([a, b], photo_only=True), {'b': {}})
+        self.assertEqual(candidates.call_args_list[0].args, ([a],))
+        self.assertEqual(candidates.call_args_list[1].kwargs, {'diversify': True})
 
     def test_fix_that_changes_structure_or_sources_is_rejected(self):
         failing = ojirap_jobs()[1]['id']
