@@ -367,6 +367,27 @@ class Run(unittest.TestCase):
         self.assertEqual(result, 'held')
         self.assertIn('recent', self.store[DAY]['reason'])
 
+    def test_recent_rejected_dish_blocks_translated_alias_before_review(self):
+        from datetime import date, timedelta
+        yesterday = (date.fromisoformat(DAY) - timedelta(days=1)).isoformat()
+        stale = (date.fromisoformat(DAY) - timedelta(days=8)).isoformat()
+        self.store[yesterday] = {'status': 'held', 'rejected_dishes': ['스파니시 오믈렛']}
+        self.store[stale] = {'status': 'held', 'rejected_dish': '지난주 실패 요리'}
+        candidate = plan()
+        candidate['dish'] = '스페인풍 오믈렛'
+        calls = []
+        def text(prompt, instructions, **kwargs):
+            calls.append((prompt, instructions))
+            return json.dumps(candidate, ensure_ascii=False)
+        result, _ = self.quiet(preflight=lambda: ('t', 'UU'), find_existing=lambda *x: None,
+                               openai_text=text, openai_image=lambda *x: self.fail('no images'),
+                               upload=lambda *x: self.fail('no upload'))
+        self.assertEqual(result, 'held')
+        self.assertIn('스파니시 오믈렛', calls[0][0])
+        self.assertNotIn('지난주 실패 요리', calls[0][0])
+        self.assertEqual([call[1] for call in calls], [e.PLAN_PROMPT, e.REVISE_PROMPT])
+        self.assertNotEqual(a.dish_key('치즈 오믈렛'), a.dish_key('스페인풍 오믈렛'))
+
     def test_next_attempt_does_not_repeat_rejected_dish(self):
         self.store[DAY] = {'status': 'held', 'attempts': 1, 'rejected_dish': plan()['dish']}
         answers = iter([json.dumps(plan()), json.dumps(plan())])
@@ -540,3 +561,4 @@ class PrivateQA(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
