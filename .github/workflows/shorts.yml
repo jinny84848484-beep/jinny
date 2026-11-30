@@ -5,7 +5,7 @@ on:
       mode:
         description: 'Preflight checks connections; produce is same-day recovery; schedule_tomorrow reserves next-day 08:00 KST'
         type: choice
-        options: [preflight, operator_preview_20261117, recover_json_input_20261117, recover_new_packet_20261117, recover_draft_429_20261117, produce, schedule_tomorrow, stage_produce, recover_saved_reviews, recover_research_manifest, recover_research_manifest_20261115, recover_research_manifest_20261116, clarify_date_20261115, recheck_editorial_policy, resume_reviewed, expire_stale_additional]
+        options: [preflight, operator_preview_20261117, recover_json_input_20261117, recover_new_packet_20261117, recover_draft_429_20261117, produce, schedule_tomorrow, stage_produce, stage_dec1_reserved_recovery, recover_saved_reviews, recover_research_manifest, recover_research_manifest_20261115, recover_research_manifest_20261116, clarify_date_20261115, recheck_editorial_policy, resume_reviewed, expire_stale_additional]
         default: preflight
       expire_batch_id:
         description: expire_stale_additional only - batch id (e.g. 2026-11-07-extra-01)
@@ -28,7 +28,7 @@ on:
         type: string
         required: false
       staged_sender_public_key:
-        description: One-run Ed25519 public key for stage_produce only
+        description: One-run Ed25519 public key for authorized staged modes
         type: string
         required: false
   schedule:
