@@ -11618,13 +11618,16 @@
           "completed_at": "2026-11-30T17:31:00.412442+09:00"
         },
         "editorial_review_0": {
-          "status": "submitted",
+          "status": "completed",
           "request_hash": "8512e966cb8f60a0ce26f0449a1fb7e240bc99d645f6b5ae3c6909ccf7e1f9ea",
           "attempts": 1,
-          "at": "2026-11-30T17:31:04.359096+09:00"
+          "at": "2026-11-30T17:31:04.359096+09:00",
+          "usable": true,
+          "sha256": "201a1b9cafb4ff3fb65fa62cc88ff38c93bd106aaab7534dc1e057aa6e0206d8",
+          "completed_at": "2026-11-30T17:31:15.169596+09:00"
         }
       },
-      "status": "editorial_review_0_submitted",
+      "status": "editorial_review_0_completed",
       "active_stage": "editorial_review_0",
       "review_input_hash": "b88afef903625e374cd61987539319dc15f55ef6dea7f49d1ca68721ef19574d"
     }
