@@ -11706,9 +11706,30 @@
           "completed_at": "2026-12-01T13:17:23.727141+09:00"
         }
       },
-      "status": "editorial_review_0_completed",
+      "status": "editorial_review_failed",
       "active_stage": "editorial_review_0",
-      "review_input_hash": "324b5c1b0cf30e4abaac1815904a59c0baad62cc3c0fd2f16fe2a35cb955b99e"
+      "review_input_hash": "324b5c1b0cf30e4abaac1815904a59c0baad62cc3c0fd2f16fe2a35cb955b99e",
+      "retry_hold": true,
+      "editorial_diagnostic": {
+        "status": "FAIL",
+        "issues": [
+          {
+            "code": "media_relevance",
+            "job_index": 0,
+            "scene_index": -1
+          },
+          {
+            "code": "insufficient_media",
+            "job_index": 1,
+            "scene_index": -1
+          }
+        ],
+        "excluded": [],
+        "fixes": [],
+        "source_count": 1,
+        "candidate_count": 4,
+        "input_hash": "324b5c1b0cf30e4abaac1815904a59c0baad62cc3c0fd2f16fe2a35cb955b99e"
+      }
     }
   },
   "publications": [
