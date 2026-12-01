@@ -11688,13 +11688,16 @@
           "completed_at": "2026-12-01T13:16:54.771630+09:00"
         },
         "draft": {
-          "status": "submitted",
+          "status": "completed",
           "request_hash": "400d46b74b868f552fa6a08d34d070ca6d99e56d41a69371fb871ec5fd2b285a",
           "attempts": 1,
-          "at": "2026-12-01T13:16:56.162849+09:00"
+          "at": "2026-12-01T13:16:56.162849+09:00",
+          "usable": true,
+          "sha256": "993c618f646f8374f618f4d0fc33449a69fd169bfad5c34abfaa802ddc355154",
+          "completed_at": "2026-12-01T13:17:11.428210+09:00"
         }
       },
-      "status": "draft_submitted",
+      "status": "draft_completed",
       "active_stage": "draft"
     }
   },
