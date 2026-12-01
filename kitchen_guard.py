@@ -6,7 +6,7 @@ chief strategy officer (GPT). Every daily job must pass validate_recipe() before
 any paid voice or image generation. A failing job is dropped, never published.
 
 Channel rules (CEO 2026-11-16):
-- tools: microwave and rice cooker only
+- tools: microwave, rice cooker or ordinary stovetop with a pan/pot; no oven or specialty tools
 - ingredients from Korean supermarkets, measured with 밥숟가락 / 종이컵
 - finished dish + hook first, then ingredients, measures and steps
 - followable recipe, cooking safety, AI content disclosure
@@ -15,7 +15,9 @@ from __future__ import annotations
 import re
 
 CHANNEL = 'kitchen'
-APPLIANCES = {'microwave', 'rice_cooker'}
+APPLIANCES = {'microwave', 'rice_cooker', 'stovetop'}
+STOVETOP_COOKWARE = {'pan', 'pot'}
+SPECIAL_COOKWARE = re.compile(r'오븐|에어\s*프라이어|수비드|토치|와플\s*기계|훈연\s*기계')
 UNITS = {'밥숟가락', '찻숟가락', '종이컵', '개', '장', '줌', '꼬집', '쪽', '팩', '봉지', '약간', 'g', '그램'}
 SCENE_ORDER = ('hook', 'ingredients', 'steps', 'finish')
 MAX_MICROWAVE_SECONDS = 600          # one heating step
@@ -87,6 +89,12 @@ def validate_recipe(job):
         if step.get('appliance') == 'rice_cooker':
             need(isinstance(step.get('mode'), str) and step['mode'].strip(), 'kitchen_rice_cooker_mode')
         need(step.get('appliance') in APPLIANCES | {None, 'none'}, 'kitchen_step_appliance')
+        if job['appliance'] == 'stovetop':
+            need(step.get('appliance') in {'stovetop', None, 'none'}, 'kitchen_stovetop_mixed_appliance')
+            need(not SPECIAL_COOKWARE.search(step['text']), 'kitchen_special_tool')
+            if step.get('appliance') == 'stovetop':
+                need(step.get('cookware') in STOVETOP_COOKWARE, 'kitchen_stovetop_cookware')
+                need(isinstance(step.get('heat'), str) and bool(step['heat'].strip()), 'kitchen_stovetop_heat')
     need(any(step.get('appliance') == job['appliance'] for step in steps), 'kitchen_main_appliance_unused')
     need(total <= MAX_TOTAL_MINUTES * 60, 'kitchen_total_time')
 
