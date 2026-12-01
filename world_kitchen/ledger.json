@@ -54,13 +54,15 @@
     "reason": "independent review after one revision: BRAND_VISIBLE, ORIGIN_UNSUPPORTED, SOURCE_MISMATCH_INGREDIENT"
   },
   "2026-12-01": {
-    "status": "planning",
+    "status": "held",
     "attempts": 2,
     "code": "WK-20261201",
     "started_at": "2026-12-01T23:19:35.504591+09:00",
     "rejected_dishes": [
       "차한",
-      "ベーコンとブロッコリーのグラタン"
-    ]
+      "ベーコンとブロッコリーのグラタン",
+      "レンジで☆1人分のチャーハン"
+    ],
+    "reason": "independent review after one revision: AMOUNT_MISMATCH, MISSING_SOURCE_INGREDIENT"
   }
 }
