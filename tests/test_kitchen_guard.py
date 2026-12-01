@@ -98,6 +98,26 @@ class KitchenGuard(unittest.TestCase):
         value['scenes'][2]['narration'] = '밥솥 만능찜 40분.'
         self.assertEqual(k.validate_recipe(value), ['allergen_list_empty'] if not value['allergens'] else [])
 
+    def test_ordinary_stovetop_with_pan_or_pot(self):
+        for cookware in ('pan', 'pot'):
+            x = job()
+            x.update(appliance='stovetop')
+            x['steps'] = [{'appliance':'stovetop', 'cookware':cookware, 'heat':'중불',
+                           'seconds':0, 'text':'중불에서 닭과 달걀을 속까지 익혀요.'},
+                          {'appliance':'none', 'seconds':0, 'text':'밥 위에 올려요.'}]
+            x['scenes'][2]['narration'] = '중불에서 속까지 익혀요.'
+            self.assertEqual(k.validate_recipe(x), [])
+            for changes, reason in [
+                ({'cookware':'air_fryer'}, 'kitchen_stovetop_cookware'),
+                ({'appliance':'rice_cooker', 'mode':'백미'}, 'kitchen_stovetop_mixed_appliance'),
+                ({'heat':''}, 'kitchen_stovetop_heat'),
+                ({'text':'오븐에 넣어요.'}, 'kitchen_special_tool'),
+            ]:
+                bad = copy.deepcopy(x)
+                bad['steps'][0].update(changes)
+                with self.assertRaisesRegex(k.RecipeRejected, reason):
+                    k.validate_recipe(bad)
+
 
 if __name__ == '__main__':
     unittest.main()
