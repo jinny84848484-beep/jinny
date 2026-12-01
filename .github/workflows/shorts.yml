@@ -37,7 +37,7 @@ on:
     - cron: '17 7 * * *' # 16:17 KST backup
     - cron: '47 9 * * *' # 18:47 KST backup
     - cron: '17 11 * * *' # 20:17 KST backup
-    - cron: '47 13 * * *' # 22:47 KST last backup
+    - cron: '3 12 * * *'  # 21:03 KST last backup; leave time for 21:55 KST verification
 permissions:
   contents: write
   actions: read

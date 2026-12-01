@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import unicodedata
 from datetime import date, datetime, timedelta
@@ -27,9 +28,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .episode import Hold, PLAN_PROMPT, REPLAN_PROMPT, REVIEW_PROMPT, REVISE_PROMPT, build_episode, make_logo, narrate, parse_json, publish_time, verify_source_heat
-from .ledger import code_for, read_ledger, recent_dishes, write_ledger
+from .ledger import code_for, gh_headers, read_ledger, recent_dishes, write_ledger
 from .pipeline import render
-from .providers import ALARM, find_existing, http, openai_image, openai_text, upload, verify_private_test, youtube_token
+from .providers import ALARM, find_existing, http, openai_image, openai_text, upload, verify_private_test, verify_reservation, youtube_token
 
 KST = ZoneInfo('Asia/Seoul')
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +42,11 @@ RECIPE_REPLAN_CODES = frozenset({'SOURCE_MISMATCH_DISH_NAME', 'SOURCE_MISMATCH_I
                                  'AMOUNT_MISMATCH', 'MEASUREMENT_MISMATCH',
                                  'MISSING_SOURCE_INGREDIENT', 'MISSING_REQUIRED_FINAL_HEATING',
                                  'UNSUPPORTED_FINISH_STATE'})
-EARLIEST_PRODUCTION_HOUR = 9  # First scheduled run: 10:07 KST.
+EARLIEST_PRODUCTION_HOUR = 9  # Applies to same-day dispatch only.
+PRIOR_DAY_CRONS = {'7 4 * * *': (13, 7), '7 7 * * *': (16, 7),
+                   '7 10 * * *': (19, 7), '7 12 * * *': (21, 7)}
+# Leave the maximum workflow runtime (40 min) plus a buffer before midnight.
+PRIOR_DAY_LAST_START = (23, 10)
 MIN_TTS_CREDITS = 1200
 DONE = {'scheduled', 'found_existing'}
 REQUIRED_ENV = ('OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'YOUTUBE_KITCHEN_OAUTH', 'KITCHEN_VOICE_ID',
@@ -196,9 +201,65 @@ def render_reviewed(episode, folder):
     return render(episode, folder / 'render')
 
 
-def run(now=None):
+def scheduled_run_day():
+    """Derive the original KST slot, not the runner's possibly delayed date."""
+    cron = os.environ.get('KITCHEN_SCHEDULE')
+    run_id = os.environ.get('GITHUB_RUN_ID', '')
+    repo = os.environ.get('GITHUB_REPOSITORY', '')
+    if (os.environ.get('GITHUB_EVENT_NAME') != 'schedule' or cron not in PRIOR_DAY_CRONS
+            or not re.fullmatch(r'[1-9][0-9]*', run_id) or not os.environ.get('GITHUB_TOKEN')
+            or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo)):
+        raise RuntimeError('World Kitchen prior-day mode requires a recognized GitHub schedule')
+    run = http(f'https://api.github.com/repos/{repo}/actions/runs/{run_id}', headers=gh_headers(), timeout=20)
+    if (not isinstance(run, dict) or run.get('event') != 'schedule'
+            or run.get('head_branch') != 'main' or str(run.get('id')) != run_id):
+        raise RuntimeError('World Kitchen schedule run identity mismatch')
+    try:
+        created = datetime.fromisoformat(run['created_at'].replace('Z', '+00:00'))
+        if created.tzinfo is None or created.utcoffset() is None:
+            raise ValueError('missing timezone')
+        created = created.astimezone(KST)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise RuntimeError('World Kitchen schedule creation timestamp unavailable') from None
+    hour, minute = PRIOR_DAY_CRONS[cron]
+    slot = created.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if slot > created:
+        slot -= timedelta(days=1)
+    if created - slot > timedelta(hours=8):
+        raise RuntimeError('World Kitchen schedule slot too old to identify safely')
+    return slot.date()
+
+
+def run_schedule_tomorrow(now=None):
+    owner_day = scheduled_run_day()
+    now = (now or datetime.now(KST)).astimezone(KST)
+    target = owner_day + timedelta(days=1)
+    if now.date() != owner_day or (now.hour, now.minute) > PRIOR_DAY_LAST_START:
+        print(f'::warning title=World Kitchen missed prior-day window::{target} not advanced to another date', flush=True)
+        return 'prior_day_window_closed'
+    return run(now, target_date=target)
+
+
+def remember_existing(ledger, sha, day, record, video_id, token, code, expected_reservation):
+    evidence = {}
+    if expected_reservation:
+        evidence = verify_reservation(video_id, token, code, expected_reservation)
+        evidence.update(url='https://www.youtube.com/shorts/' + video_id,
+                        publish_at=expected_reservation.isoformat())
+    ledger[day] = {**record, 'status':'found_existing', 'video_id':video_id, 'code':code, **evidence}
+    write_ledger(ledger, sha, day)
+    print('Found ' + code + ' already on the channel; recorded only.', flush=True)
+    return 'done'
+
+
+def run(now=None, *, target_date=None):
     now = now or datetime.now(KST)
-    day = now.date().isoformat()
+    prior_day = target_date is not None
+    if prior_day and target_date != now.date() + timedelta(days=1):
+        raise RuntimeError('World Kitchen target must be the next KST date')
+    day = (target_date or now.date()).isoformat()
+    expected_reservation = (now + timedelta(days=1)).replace(
+        hour=19, minute=0, second=0, microsecond=0) if prior_day else None
     ledger, sha = read_ledger()
     record = ledger.get(day, {})
     if record.get('status') in DONE:
@@ -211,15 +272,12 @@ def run(now=None):
     code = code_for(day)
     existing = find_existing(token, uploads, code)
     if existing:
-        ledger[day] = {**record, 'status': 'found_existing', 'video_id': existing, 'code': code}
-        write_ledger(ledger, sha, day)
-        print('Found ' + code + ' already on the channel; recorded only.')
-        return 'done'
+        return remember_existing(ledger, sha, day, record, existing, token, code, expected_reservation)
     if record.get('status') == 'upload_submitted':
         raise RuntimeError('Interrupted upload for ' + day + ' and no video with ' + code + ' on the channel; '
                            'check Studio before retrying (ledger left unchanged)')
     # Reconcile existing uploads first, but do not spend today's attempts on a late overnight run.
-    if now.hour < EARLIEST_PRODUCTION_HOUR:
+    if not prior_day and now.hour < EARLIEST_PRODUCTION_HOUR:
         print(f'World Kitchen: {now:%H:%M} KST is before 09:00; no new attempt for {day}.', flush=True)
         return 'before_window'
     attempts = record.get('attempts', 0) + 1
@@ -243,13 +301,32 @@ def run(now=None):
         return 'held'
     video = render_reviewed(episode, folder)
     digest = hashlib.sha256(video.read_bytes()).hexdigest()
-    publish_at = publish_time(datetime.now(KST))
+    ready_at = datetime.now(KST)
+    if prior_day and ready_at.date() != now.date():
+        # A delayed render must never submit a different target or slip into its release day.
+        ledger[day] = {**record, 'status': 'held', 'reason': 'prior-day reservation window closed before upload'}
+        write_ledger(ledger, sha, day)
+        print(f'::warning title=World Kitchen missed prior-day window::{day} no upload attempted', flush=True)
+        return 'prior_day_window_closed'
+    publish_at = expected_reservation or publish_time(ready_at)
+    if prior_day:
+        # A Studio reservation may appear while this run is rendering.
+        existing = find_existing(token, uploads, code)
+        if existing:
+            return remember_existing(ledger, sha, day, record, existing, token, code, publish_at)
+        if datetime.now(KST).date() != now.date():
+            # No insertion after midnight, including if lookup blocked on network.
+            ledger[day] = {**record, 'status': 'held', 'reason': 'prior-day reservation window closed before upload'}
+            write_ledger(ledger, sha, day)
+            print(f'::warning title=World Kitchen missed prior-day window::{day} no upload attempted', flush=True)
+            return 'prior_day_window_closed'
     ledger[day] = record = {**record, 'status': 'upload_submitted', 'dish': episode['dish'], 'title': episode['title'],
                             'video_sha256': digest, 'publish_at': publish_at.isoformat()}
     sha = write_ledger(ledger, sha, day)
     video_id = upload(video, episode, token, publish_at)
+    evidence = verify_reservation(video_id, token, code, publish_at) if prior_day else {}
     ledger[day] = {**record, 'status': 'scheduled', 'video_id': video_id, 'url': 'https://www.youtube.com/shorts/' + video_id,
-                   'scheduled_at': datetime.now(KST).isoformat()}
+                   'scheduled_at': datetime.now(KST).isoformat(), **evidence}
     write_ledger(ledger, sha, day)
     print('Scheduled ' + code + ' (' + episode['dish'] + ') for ' + publish_at.isoformat() + ': https://www.youtube.com/shorts/' + video_id)
     return 'scheduled'
@@ -287,15 +364,20 @@ def run_private_test(now=None):
     return 'private_verified'
 
 
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ['--private-test']:
+        return run_private_test()
+    if argv == ['--schedule-tomorrow']:
+        return run_schedule_tomorrow()
+    if not argv:
+        return run()
+    raise RuntimeError('Unknown mode')
+
+
 if __name__ == '__main__':
     try:
-        if sys.argv[1:] == ['--private-test']:
-            run_private_test()
-        elif not sys.argv[1:]:
-            run()
-        else:
-            raise RuntimeError('Unknown mode')
+        main()
     except (RuntimeError, Hold) as exc:
         print('World Kitchen stopped: ' + str(exc)[:300], file=sys.stderr, flush=True)
         sys.exit(1)
-

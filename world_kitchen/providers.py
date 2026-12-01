@@ -114,13 +114,41 @@ def youtube_token():
 
 
 def find_existing(token, uploads, code):
-    data = http('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=25&playlistId='
+    # A date marker is an exact standalone line, never a substring or QA marker.
+    # The authenticated uploads playlist includes recent private/scheduled videos.
+    data = http('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId='
                 + urllib.parse.quote(uploads), headers={'Authorization': 'Bearer ' + token})
+    matches = set()
     for item in data.get('items', []):
         snippet = item.get('snippet', {})
-        if code in snippet.get('description', ''):
-            return snippet.get('resourceId', {}).get('videoId')
-    return None
+        if code in {line.strip() for line in snippet.get('description', '').splitlines()}:
+            video_id = snippet.get('resourceId', {}).get('videoId')
+            if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+                raise RuntimeError('Invalid video ID for existing World Kitchen marker; inspect Studio')
+            matches.add(video_id)
+    if len(matches) > 1:
+        raise RuntimeError('Duplicate World Kitchen date markers; inspect Studio before any upload')
+    return next(iter(matches), None)
+
+
+def verify_reservation(video_id, token, code, publish_at):
+    if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+        raise RuntimeError('Invalid scheduled World Kitchen video ID')
+    response = http('https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id=' + video_id,
+                    headers={'Authorization': 'Bearer ' + token})
+    items = response.get('items', [])
+    if len(items) != 1:
+        raise RuntimeError('World Kitchen reservation not yet readable; inspect Studio before retrying')
+    item = items[0]
+    snippet, status = item.get('snippet', {}), item.get('status', {})
+    expected = publish_at.astimezone(ZoneInfo('UTC')).strftime('%Y-%m-%dT%H:%M:%SZ')
+    if (item.get('id') != video_id or snippet.get('channelId') != TEMPLATE['channel_id']
+            or code not in {line.strip() for line in snippet.get('description', '').splitlines()}
+            or status.get('privacyStatus') != 'private' or status.get('publishAt') != expected
+            or status.get('uploadStatus') not in {'uploaded', 'processed'}):
+        raise RuntimeError('World Kitchen reservation readback mismatch; inspect Studio before retrying')
+    return {'verified_publish_at': expected, 'verified_privacy_status': 'private',
+            'verified_upload_status': status['uploadStatus']}
 
 
 def verify_private_test(video_id, token, code):
