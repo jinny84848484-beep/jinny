@@ -75,6 +75,23 @@ class BuildEpisode(unittest.TestCase):
 
 
 class Timing(unittest.TestCase):
+    def test_stovetop_plan_uses_cited_source_and_no_wattage(self):
+        x = plan()
+        x.update(dish='김치감자볶음', country='한국', appliance='stovetop',
+                 stovetop_source=x['sources'][0], heating=None)
+        x['steps'] = [{'text':'프라이팬에 감자를 넣어요.', 'appliance':'none', 'seconds':0},
+                      {'text':'중불로 감자를 완전히 익혀요.', 'appliance':'stovetop',
+                       'cookware':'pan', 'heat':'중불', 'seconds':0}]
+        for scene in x['scenes']:
+            scene['body'] = '중불로 완전히 익혀요'
+        with tempfile.TemporaryDirectory() as folder:
+            episode = e.build_episode(x, DAY, Path(folder))
+            self.assertEqual(episode['appliance'], 'stovetop')
+            self.assertNotIn('heating', episode)
+            x['stovetop_source'] = 'https://unrelated.example/'
+            with self.assertRaisesRegex(e.Hold, 'kitchen_stovetop_source'):
+                e.build_episode(x, DAY, Path(folder))
+
     def test_durations_fit_renderer_limits(self):
         self.assertEqual(e.fit_durations([2.0, 3.0, 2.5, 3.0, 2.0, 2.5]), [2.35, 3.35, 2.85, 3.35, 2.35, 2.85])
         with self.assertRaises(e.Hold):
