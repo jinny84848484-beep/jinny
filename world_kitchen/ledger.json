@@ -52,5 +52,11 @@
       "전자레인지 토마토조림풍"
     ],
     "reason": "independent review after one revision: BRAND_VISIBLE, ORIGIN_UNSUPPORTED, SOURCE_MISMATCH_INGREDIENT"
+  },
+  "2026-12-01": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261201",
+    "started_at": "2026-12-01T21:35:27.338083+09:00"
   }
 }
