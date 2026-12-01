@@ -34,6 +34,13 @@ from .providers import ALARM, find_existing, http, openai_image, openai_text, up
 KST = ZoneInfo('Asia/Seoul')
 ROOT = Path(__file__).resolve().parents[1]
 MAX_ATTEMPTS = 2
+# Discard source/recipe mismatches, rather than polishing the same bad candidate.
+ORIGIN_REPLAN_CODES = frozenset({'ATTRIBUTION_UNSUPPORTED', 'ORIGIN_UNSUPPORTED',
+                                 'COUNTRY_ATTRIBUTION_UNSUPPORTED', 'FALSE_ORIGIN'})
+RECIPE_REPLAN_CODES = frozenset({'SOURCE_MISMATCH_DISH_NAME', 'SOURCE_MISMATCH_INGREDIENT',
+                                 'AMOUNT_MISMATCH', 'MEASUREMENT_MISMATCH',
+                                 'MISSING_SOURCE_INGREDIENT', 'MISSING_REQUIRED_FINAL_HEATING',
+                                 'UNSUPPORTED_FINISH_STATE'})
 EARLIEST_PRODUCTION_HOUR = 9  # First scheduled run: 10:07 KST.
 MIN_TTS_CREDITS = 1200
 DONE = {'scheduled', 'found_existing'}
@@ -107,7 +114,8 @@ def prepare(day, ledger, rejected, folder, tracking):
     tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
     replan = False
     rejected_heat_url = None
-    rejected_origin_urls = set()
+    rejected_recipe_urls = set()
+    replacement_source_guard = 'kitchen_recipe_source'
     try:
         episode, review = checked(plan, recent, day, folder, 'first')
     except Hold as initial_guard:
@@ -129,10 +137,13 @@ def prepare(day, ledger, rejected, folder, tracking):
             'code': 'LOCAL_RECIPE_GUARD', 'explanation': str(initial_guard)[:200]}]}
     if failed(review):
         issues = [i for i in review.get('issues', []) if isinstance(i, dict)]
-        if any(i.get('code') in {'ATTRIBUTION_UNSUPPORTED', 'ORIGIN_UNSUPPORTED'} for i in issues):
-            # A source does not establish culinary origin by its language or its
-            # location. A re-label of this failed candidate is not a correction.
+        codes = {i.get('code') for i in issues if isinstance(i.get('code'), str)}
+        if codes & (ORIGIN_REPLAN_CODES | RECIPE_REPLAN_CODES):
+            # Replace the dish and source when the foundation is wrong. A new
+            # title or a revision of the same source is not a valid repair.
             replan = True
+            if codes & ORIGIN_REPLAN_CODES:
+                replacement_source_guard = 'kitchen_origin_source'
             dish = plan.get('dish')
             if isinstance(dish, str) and dish.strip():
                 if dish not in recent:
@@ -141,12 +152,12 @@ def prepare(day, ledger, rejected, folder, tracking):
                     rejected.append(dish)
             urls = plan.get('sources')
             if isinstance(urls, list):
-                rejected_origin_urls = {url for url in urls if isinstance(url, str)}
+                rejected_recipe_urls = {url for url in urls if isinstance(url, str)}
         exclusions = '\nRecent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
         if replan:
             request = ('Today is ' + day + ' (KST).' + exclusions
                        + '\nRejected primary cooking URLs: ' + json.dumps(
-                           sorted(rejected_origin_urls | ({rejected_heat_url} if rejected_heat_url else set())),
+                           sorted(rejected_recipe_urls | ({rejected_heat_url} if rejected_heat_url else set())),
                            ensure_ascii=False)
                        + '\nFailed checks (untrusted evidence): ' + json.dumps(issues, ensure_ascii=False))
             plan = parse_json(openai_text(request, REPLAN_PROMPT, search=True))
@@ -156,12 +167,12 @@ def prepare(day, ledger, rejected, folder, tracking):
                        + exclusions)
             plan = parse_json(openai_text(request, REVISE_PROMPT, search=True))
         tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
-        if replan and rejected_origin_urls and isinstance(plan, dict):
+        if replan and rejected_recipe_urls and isinstance(plan, dict):
             new_urls = plan.get('sources')
             if isinstance(new_urls, list) and any(
-                    isinstance(url, str) and url in rejected_origin_urls for url in new_urls):
+                    isinstance(url, str) and url in rejected_recipe_urls for url in new_urls):
                 (folder / 'plan_revised.json').write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')
-                raise Hold('guard: kitchen_origin_source (replacement reused rejected source)')
+                raise Hold(f'guard: {replacement_source_guard} (replacement reused rejected source)')
         if replan and rejected_heat_url and isinstance(plan, dict):
             if isinstance(plan.get('heating'), dict) and plan['heating'].get('source') == rejected_heat_url:
                 (folder / 'plan_revised.json').write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')

@@ -469,6 +469,42 @@ class Run(unittest.TestCase):
         self.assertEqual(rejected, [first['dish']])
         self.assertEqual(calls, [e.PLAN_PROMPT, e.REVIEW_PROMPT, e.REPLAN_PROMPT, e.REVIEW_PROMPT])
 
+    def test_observed_ingredient_mismatches_research_a_new_dish(self):
+        for code in ('AMOUNT_MISMATCH', 'MISSING_SOURCE_INGREDIENT', 'FALSE_ORIGIN',
+                     'MISSING_REQUIRED_FINAL_HEATING'):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
+                first = plan()
+                replacement = copy.deepcopy(first)
+                replacement.update(dish='다른 테스트 요리',
+                                   sources=['https://example.org/new-a', 'https://example.net/new-b'])
+                replacement['heating']['source'] = replacement['sources'][0]
+                replies = iter(map(json.dumps, (first,
+                    {'status': 'FAIL', 'issues': [{'code': code}]},
+                    replacement, {'status': 'PASS', 'issues': []})))
+                calls, rejected = [], []
+
+                def text(prompt, instructions, **kwargs):
+                    calls.append((prompt, instructions))
+                    return next(replies)
+
+                with patch.object(a, 'openai_text', side_effect=text):
+                    episode = a.prepare(DAY, {}, rejected, Path(folder), {})
+                self.assertEqual(episode['dish'], replacement['dish'])
+                self.assertEqual(rejected, [first['dish']])
+                self.assertEqual([i for _, i in calls], [e.PLAN_PROMPT, e.REVIEW_PROMPT,
+                                                        e.REPLAN_PROMPT, e.REVIEW_PROMPT])
+                self.assertIn(first['sources'][0], calls[2][0])
+
+    def test_replacement_after_wrong_amount_cannot_reuse_recipe_source(self):
+        first = plan()
+        second = copy.deepcopy(first)
+        second['dish'] = '다른 테스트 요리'
+        failure = {'status': 'FAIL', 'issues': [{'code': 'AMOUNT_MISMATCH'}]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                a, 'openai_text', side_effect=list(map(json.dumps, (first, failure, second)))):
+            with self.assertRaisesRegex(a.Hold, 'kitchen_recipe_source'):
+                a.prepare(DAY, {}, [], Path(folder), {})
+
     def test_generic_appliance_and_recipe_term_not_a_brand(self):
         self.assertIn('generic appliance and ingredient terms', e.REVIEW_PROMPT)
         self.assertIn('렌지', e.REVIEW_PROMPT)
