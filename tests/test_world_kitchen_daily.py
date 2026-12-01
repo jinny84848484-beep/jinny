@@ -10,7 +10,7 @@ import secrets
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -105,6 +105,89 @@ class Timing(unittest.TestCase):
         self.assertEqual(e.publish_time(late), datetime(2026, 11, 26, 19, 10, tzinfo=a.KST))
 
 
+class PriorDayAnchor(unittest.TestCase):
+    def event(self, created, cron='7 12 * * *', **overrides):
+        info = {'event':'schedule', 'head_branch':'main', 'id':1234, 'created_at':created}
+        info.update(overrides)
+        env = {'GITHUB_EVENT_NAME':'schedule', 'GITHUB_RUN_ID':'1234', 'GITHUB_TOKEN':'offline',
+               'GITHUB_REPOSITORY':'owner/repo', 'KITCHEN_SCHEDULE':cron}
+        return env, info
+
+    def test_evening_and_late_after_midnight_are_same_slot(self):
+        for created in ('2026-11-26T12:15:00Z', '2026-11-26T16:20:00Z'):
+            env, info = self.event(created)
+            with patch.dict(os.environ, env, clear=True), patch.object(a,'http',return_value=info) as http:
+                self.assertEqual(a.scheduled_run_day(), date(2026,11,26))
+            self.assertEqual(http.call_args.args[0], 'https://api.github.com/repos/owner/repo/actions/runs/1234')
+
+    def test_unknown_schedule_or_wrong_run_identity_fails_closed(self):
+        for cron, change in (('not a known cron', {}), ('7 12 * * *', {'head_branch':'other'})):
+            env, info = self.event('2026-11-26T12:15:00Z', cron, **change)
+            with patch.dict(os.environ, env, clear=True), patch.object(a,'http',return_value=info), \
+                 self.assertRaises(RuntimeError):
+                a.scheduled_run_day()
+
+    def test_target_rolls_month_without_rolling_delayed_workflow(self):
+        owner_day = date(2026,11,30)
+        soon = datetime(2026,11,30,21,20,tzinfo=a.KST)
+        delayed = soon + timedelta(hours=4)
+        with patch.object(a,'scheduled_run_day',return_value=owner_day), \
+             patch.object(a,'run',return_value='scheduled') as produce, redirect_stdout(io.StringIO()):
+            self.assertEqual(a.run_schedule_tomorrow(soon), 'scheduled')
+            produce.assert_called_once_with(soon, target_date=date(2026,12,1))
+            for stale in (soon.replace(hour=23,minute=11), delayed, delayed+timedelta(days=1)):
+                self.assertEqual(a.run_schedule_tomorrow(stale), 'prior_day_window_closed')
+            self.assertEqual(produce.call_count, 1)
+
+    def test_cli_modes_remain_separate(self):
+        with patch.object(a,'run',return_value='manual') as manual, \
+             patch.object(a,'run_private_test',return_value='private') as private, \
+             patch.object(a,'run_schedule_tomorrow',return_value='scheduled') as scheduled:
+            self.assertEqual(a.main([]),'manual')
+            self.assertEqual(a.main(['--private-test']),'private')
+            self.assertEqual(a.main(['--schedule-tomorrow']),'scheduled')
+        for route in (manual,private,scheduled):
+            route.assert_called_once_with()
+
+    def test_workflow_crons_match_python_anchor_and_dispatch_stays_same(self):
+        workflow = (a.ROOT / '.github/workflows/world-kitchen.yml').read_text()
+        for cron in a.PRIOR_DAY_CRONS:
+            self.assertIn(f"- cron: '{cron}'", workflow)
+        self.assertEqual(workflow.count('- cron:'), len(a.PRIOR_DAY_CRONS))
+        self.assertIn("github.event_name == 'schedule' && 'schedule_tomorrow'", workflow)
+        self.assertIn('production) python -m world_kitchen.daily ;;', workflow)
+        self.assertIn('private_test) python -m world_kitchen.daily --private-test ;;', workflow)
+
+
+class ReservationEvidence(unittest.TestCase):
+    VIDEO = 'a0123456789'
+    CODE = 'WK-20261127'
+    WHEN = datetime(2026,11,27,19,tzinfo=a.KST)
+
+    def test_duplicate_search_only_exact_standalone_marker(self):
+        def entry(code, vid):return {'snippet':{'description':'Title\n'+code,'resourceId':{'videoId':vid}}}
+        variants = [entry('WKQA-20261127', 'b0123456789'),
+                    entry('Note: WK-20261127', 'c0123456789'),
+                    entry('WK-202611270', 'd0123456789')]
+        with patch.object(yt,'http',return_value={'items':variants}):
+            self.assertIsNone(yt.find_existing('token','UU',self.CODE))
+        with patch.object(yt,'http',return_value={'items':variants+[entry(self.CODE,self.VIDEO)]}):
+            self.assertEqual(yt.find_existing('token','UU',self.CODE), self.VIDEO)
+        with patch.object(yt,'http',return_value={'items':[entry(self.CODE,self.VIDEO),entry(self.CODE,'e0123456789')]}):
+            with self.assertRaisesRegex(RuntimeError,'Duplicate'):
+                yt.find_existing('token','UU',self.CODE)
+
+    def test_upload_receipt_requires_channel_marker_private_and_exact_time(self):
+        data = {'id':self.VIDEO,'snippet':{'channelId':yt.TEMPLATE['channel_id'],'description':'Text\n'+self.CODE},
+                'status':{'privacyStatus':'private','publishAt':'2026-11-27T10:00:00Z','uploadStatus':'uploaded'}}
+        with patch.object(yt,'http',return_value={'items':[data]}):
+            evidence = yt.verify_reservation(self.VIDEO,'token',self.CODE,self.WHEN)
+            self.assertEqual(evidence['verified_publish_at'],'2026-11-27T10:00:00Z')
+            for status in ({'publishAt':'2026-11-27T09:59:00Z'},{'privacyStatus':'public'},{'uploadStatus':'failed'}):
+                with self.subTest(status=status), patch.dict(data['status'],status), self.assertRaisesRegex(RuntimeError,'readback mismatch'):
+                    yt.verify_reservation(self.VIDEO,'token',self.CODE,self.WHEN)
+
+
 class Run(unittest.TestCase):
     def setUp(self):
         self.store = {}
@@ -128,6 +211,86 @@ class Run(unittest.TestCase):
     def quiet(self, **patches):
         with patch.multiple(a, **patches), redirect_stdout(io.StringIO()) as out:
             return a.run(NOW), out.getvalue()
+
+    def test_prior_day_reserves_tomorrow_once_and_confirms_readback(self):
+        prior = NOW.replace(hour=13,minute=7)
+        target = prior.date()+timedelta(days=1)
+        vid = 'a0123456789'
+        when = datetime(2026,11,27,19,tzinfo=a.KST)
+        def render(_,folder):
+            video = folder/'test.mp4'
+            video.write_bytes(b'mocked-video')
+            return video
+        evidence = {'verified_publish_at':'2026-11-27T10:00:00Z'}
+        with patch.object(a,'datetime',wraps=datetime) as clock, \
+             patch.object(a,'preflight',return_value=('t','UU')), \
+             patch.object(a,'find_existing',return_value=None) as search, \
+             patch.object(a,'prepare',return_value={'dish':'test','title':'test'}) as prepare, \
+             patch.object(a,'render_reviewed',side_effect=render), \
+             patch.object(a,'upload',return_value=vid) as upload, \
+             patch.object(a,'verify_reservation',return_value=evidence) as verify, redirect_stdout(io.StringIO()):
+            clock.now.return_value = prior
+            self.assertEqual(a.run(prior,target_date=target), 'scheduled')
+            self.assertEqual(a.run(prior,target_date=target), 'done')
+        self.assertEqual(prepare.call_args.args[0],target.isoformat())
+        self.assertEqual(upload.call_args.args[3],when)
+        verify.assert_called_once_with(vid,'t','WK-20261127',when)
+        self.assertEqual(search.call_args_list,[unittest.mock.call('t','UU','WK-20261127')]*2)
+        self.assertEqual(list(self.store),[target.isoformat()])
+        self.assertEqual(self.writes,['planning','upload_submitted','scheduled'])
+        self.assertEqual(self.store[target.isoformat()]['verified_publish_at'],'2026-11-27T10:00:00Z')
+
+    def test_prior_day_rollover_before_upload_never_inserts(self):
+        prior = NOW.replace(hour=21,minute=7)
+        target = prior.date()+timedelta(days=1)
+        def render(_,folder):
+            video = folder/'test.mp4'
+            video.write_bytes(b'mocked-video')
+            return video
+        with patch.object(a,'datetime',wraps=datetime) as clock, \
+             patch.object(a,'preflight',return_value=('t','UU')), \
+             patch.object(a,'find_existing',return_value=None), \
+             patch.object(a,'prepare',return_value={'dish':'test','title':'test'}), \
+             patch.object(a,'render_reviewed',side_effect=render), \
+             patch.object(a,'upload') as upload, redirect_stdout(io.StringIO()):
+            clock.now.return_value = prior+timedelta(hours=3)
+            self.assertEqual(a.run(prior,target_date=target),'prior_day_window_closed')
+        upload.assert_not_called()
+        self.assertEqual(self.writes,['planning','held'])
+
+    def test_prior_day_finds_manual_reservation_before_generation(self):
+        prior = NOW.replace(hour=13,minute=7)
+        target = prior.date()+timedelta(days=1)
+        with patch.object(a,'preflight',return_value=('t','UU')), \
+             patch.object(a,'find_existing',return_value='a0123456789'), \
+             patch.object(a,'verify_reservation',return_value={'verified_privacy_status':'private'}) as verify, \
+             patch.object(a,'prepare') as prepare, patch.object(a,'upload') as upload, redirect_stdout(io.StringIO()):
+            self.assertEqual(a.run(prior,target_date=target),'done')
+        verify.assert_called_once()
+        prepare.assert_not_called()
+        upload.assert_not_called()
+        self.assertEqual(self.writes,['found_existing'])
+
+    def test_manual_insert_during_render_prevents_automated_insert(self):
+        prior = NOW.replace(hour=13,minute=7)
+        target = prior.date()+timedelta(days=1)
+        vid = 'a0123456789'
+        def render(_,folder):
+            video = folder/'test.mp4'
+            video.write_bytes(b'mocked-video')
+            return video
+        with patch.object(a,'datetime',wraps=datetime) as clock, \
+             patch.object(a,'preflight',return_value=('t','UU')), \
+             patch.object(a,'find_existing',side_effect=[None,vid]), \
+             patch.object(a,'prepare',return_value={'dish':'test','title':'test'}), \
+             patch.object(a,'render_reviewed',side_effect=render), \
+             patch.object(a,'verify_reservation',return_value={'verified_privacy_status':'private'}), \
+             patch.object(a,'upload') as upload, redirect_stdout(io.StringIO()):
+            clock.now.return_value = prior
+            self.assertEqual(a.run(prior,target_date=target),'done')
+        upload.assert_not_called()
+        self.assertEqual(self.writes,['planning','found_existing'])
+        self.assertEqual(self.store[target.isoformat()]['video_id'],vid)
 
     def test_scheduled_day_does_nothing(self):
         self.store = {DAY: {'status': 'scheduled', 'video_id': 'x'}}
