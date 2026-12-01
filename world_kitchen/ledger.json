@@ -54,9 +54,14 @@
     "reason": "independent review after one revision: BRAND_VISIBLE, ORIGIN_UNSUPPORTED, SOURCE_MISMATCH_INGREDIENT"
   },
   "2026-12-01": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261201",
-    "started_at": "2026-12-01T21:35:27.338083+09:00"
+    "started_at": "2026-12-01T21:35:27.338083+09:00",
+    "reason": "independent review after one revision: FALSE_ORIGIN, SOURCE_MISMATCH_DISH_NAME, MISSING_REQUIRED_FINAL_HEATING, UNSUPPORTED_FINISH_STATE",
+    "rejected_dishes": [
+      "차한",
+      "ベーコンとブロッコリーのグラタン"
+    ]
   }
 }
