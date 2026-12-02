@@ -11742,10 +11742,16 @@
           "usable": true,
           "sha256": "e48af3be15eda476a49791adb98ae2f5f19d3c191a7d1409fb29359883d291a8",
           "completed_at": "2026-12-02T13:32:29.446851+09:00"
+        },
+        "draft": {
+          "status": "submitted",
+          "request_hash": "333742e59f4c0db0754f502bc54510ca760a7f0668d5f24d98a969c9f57773ad",
+          "attempts": 1,
+          "at": "2026-12-02T13:32:30.746858+09:00"
         }
       },
-      "status": "research_completed",
-      "active_stage": "research"
+      "status": "draft_submitted",
+      "active_stage": "draft"
     }
   },
   "publications": [
