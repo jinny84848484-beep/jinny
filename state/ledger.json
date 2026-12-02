@@ -11735,13 +11735,16 @@
       "scheduled_for": "2026-12-02T23:00:00Z",
       "checkpoints": {
         "research": {
-          "status": "submitted",
+          "status": "completed",
           "request_hash": "5528f5930e3f9ea60831b85f5683c29bae4def483946f0af8d87bf96d0313930",
           "attempts": 1,
-          "at": "2026-12-02T13:31:43.810673+09:00"
+          "at": "2026-12-02T13:31:43.810673+09:00",
+          "usable": true,
+          "sha256": "e48af3be15eda476a49791adb98ae2f5f19d3c191a7d1409fb29359883d291a8",
+          "completed_at": "2026-12-02T13:32:29.446851+09:00"
         }
       },
-      "status": "research_submitted",
+      "status": "research_completed",
       "active_stage": "research"
     }
   },
