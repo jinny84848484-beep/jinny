@@ -11751,10 +11751,17 @@
           "usable": true,
           "sha256": "78bc896cf2a9cc5c57ce06afcba72d1c9a01de9ebade3e7814a351862801bb94",
           "completed_at": "2026-12-02T13:32:52.537352+09:00"
+        },
+        "editorial_review_0": {
+          "status": "submitted",
+          "request_hash": "e9cccd629ea86d93b12d53800e9104543163199cd597e3a070e0ad5452c9bf3c",
+          "attempts": 1,
+          "at": "2026-12-02T13:32:55.782948+09:00"
         }
       },
-      "status": "draft_completed",
-      "active_stage": "draft"
+      "status": "editorial_review_0_submitted",
+      "active_stage": "editorial_review_0",
+      "review_input_hash": "4814f88333b788d56cfef37bc81efa801b82931397c14a11112b670db87ce6b5"
     }
   },
   "publications": [
