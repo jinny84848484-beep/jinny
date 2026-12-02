@@ -11730,6 +11730,19 @@
         "candidate_count": 4,
         "input_hash": "324b5c1b0cf30e4abaac1815904a59c0baad62cc3c0fd2f16fe2a35cb955b99e"
       }
+    },
+    "2026-12-03": {
+      "scheduled_for": "2026-12-02T23:00:00Z",
+      "checkpoints": {
+        "research": {
+          "status": "submitted",
+          "request_hash": "5528f5930e3f9ea60831b85f5683c29bae4def483946f0af8d87bf96d0313930",
+          "attempts": 1,
+          "at": "2026-12-02T13:31:43.810673+09:00"
+        }
+      },
+      "status": "research_submitted",
+      "active_stage": "research"
     }
   },
   "publications": [
