@@ -11762,6 +11762,19 @@
       "status": "editorial_review_0_submitted",
       "active_stage": "editorial_review_0",
       "review_input_hash": "4814f88333b788d56cfef37bc81efa801b82931397c14a11112b670db87ce6b5"
+    },
+    "2026-12-04": {
+      "scheduled_for": "2026-12-03T23:00:00Z",
+      "checkpoints": {
+        "research": {
+          "status": "submitted",
+          "request_hash": "e085be7e39c40749d2d0d32ba2b535f44f62b2d14b728aec8ba1c0a73439dc7f",
+          "attempts": 1,
+          "at": "2026-12-03T13:14:47.151032+09:00"
+        }
+      },
+      "status": "research_submitted",
+      "active_stage": "research"
     }
   },
   "publications": [
