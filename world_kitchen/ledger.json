@@ -64,5 +64,11 @@
       "レンジで☆1人分のチャーハン"
     ],
     "reason": "independent review after one revision: AMOUNT_MISMATCH, MISSING_SOURCE_INGREDIENT"
+  },
+  "2026-12-04": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261204",
+    "started_at": "2026-12-03T17:56:27.262177+09:00"
   }
 }
