@@ -1,0 +1,97 @@
+"""Explicitly project new private-editorial records to content-free public metadata."""
+from __future__ import annotations
+
+import hashlib
+import re
+
+MARKER = 'private_editorial_v1'
+HASH = re.compile(r'[a-f0-9]{64}\Z')
+ID = re.compile(r'[A-Za-z0-9_-]{11}\Z')
+TIME = re.compile(r'20\d{2}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)\Z')
+SAFE_STAGE = re.compile(r'(?:research(?:_repair(?:_2)?)?|draft|narration_correction|editorial_(?:review|fix)(?:_\d{1,2})?)\Z')
+SAFE_STATES = frozenset({
+    'owner_viewpoint_pending', 'reviewed', 'editorial_review_failed', 'research_completed_unusable',
+    'draft_validation_failed', 'tts_submitted', 'rendered', 'upload_submitted', 'scheduled',
+    'uploaded', 'complete', 'blocked_provider_quota', 'completed', 'submitted',
+})
+from openai_billing_guard import BILLING_BLOCK_CODES
+
+def topic_hash(value):
+    norm = value.strip().lower()
+    if re.fullmatch(r'sha256-[a-f0-9]{64}', norm):
+        return norm
+    return 'sha256-' + hashlib.sha256(norm.encode()).hexdigest()
+
+def safe_text(row, key, matcher, result):
+    value = row.get(key)
+    if isinstance(value, str) and matcher.fullmatch(value):
+        result[key] = value
+
+def safe_state(value):
+    return (isinstance(value, str) and (value in SAFE_STATES or
+            any(value.endswith(suffix) and SAFE_STAGE.fullmatch(value[:-len(suffix)])
+                for suffix in ('_submitted', '_completed'))))
+
+def row_view(row):
+    # Only an owner-channel row with a validated YouTube ID can become a public identity record.
+    if not isinstance(row, dict) or row.get('channel') != 'ojirap':
+        return None
+    video_id = row.get('video_id')
+    if not isinstance(video_id, str) or not ID.fullmatch(video_id):
+        return None
+    result = {MARKER: True, 'video_id': video_id, 'channel':'ojirap',
+              'url': 'https://www.youtube.com/shorts/'+video_id}
+    safe_text(row, 'channel_id', re.compile(r'UC[A-Za-z0-9_-]{22}\Z'), result)
+    for key in ('at','verified_at','scheduled_for','reservation_verified_at'):
+        safe_text(row, key, TIME, result)
+    for key in ('topic_key','job_id'):
+        value=row.get(key)
+        if isinstance(value,str) and value:
+            result[key] = topic_hash(value)
+    category=row.get('category')
+    if isinstance(category,str) and category in {'technology','entertainment','sports','politics','science','culture','internet','society','business','film','music'}:
+        result['category']=category
+    return result
+
+def day_view(record):
+    result = {MARKER: True}
+    status = record.get('status')
+    if safe_state(status):result['status'] = status
+    for key in ('scheduled_for','created_at','completed_at'):
+        safe_text(record,key,TIME,result)
+    for key in ('retry_hold',):
+        if type(record.get(key)) is bool: result[key]=record[key]
+    if record.get('completion_reason') == 'no_photo_topics':
+        result['completion_reason']='no_photo_topics'
+    safe_text(record,'active_stage',SAFE_STAGE,result)
+    checkpoints={}
+    for label, old in record.get('checkpoints',{}).items():
+        if not isinstance(label,str) or not SAFE_STAGE.fullmatch(label) or not isinstance(old,dict):
+            continue
+        item={}
+        if safe_state(old.get('status')):item['status']=old['status']
+        if isinstance(old.get('reason'),str) and old['reason'] in BILLING_BLOCK_CODES:item['reason']=old['reason']
+        for key in ('request_hash','sha256'):safe_text(old,key,HASH,item)
+        for key in ('at','blocked_at','completed_at'):safe_text(old,key,TIME,item)
+        if type(old.get('attempts')) is int and 1<=old['attempts']<=2:item['attempts']=old['attempts']
+        if type(old.get('usable')) is bool:item['usable']=old['usable']
+        checkpoints[label]=item
+    if checkpoints:result['checkpoints']=checkpoints
+    if 'scheduled_uploads' in record:
+        result['scheduled_uploads']=[x for row in record['scheduled_uploads'] if (x:=row_view(row))]
+    for key in ('editorial_exclusions','editorial_fixes','owner_viewpoint_missing'):
+        if isinstance(record.get(key),list):result[key+'_count']=len(record[key])
+        elif type(record.get(key+'_count')) is int and 0<=record[key+'_count']<=20:result[key+'_count']=record[key+'_count']
+    return result
+
+def view(ledger):
+    # Preserve old rows without rewriting history. Only opt-in records use this schema.
+    days={day:day_view(rec) if isinstance(rec,dict) and rec.get(MARKER) is True else rec
+          for day,rec in ledger.get('days',{}).items()}
+    pubs=[]
+    for row in ledger.get('publications',[]):
+        if isinstance(row,dict) and row.get(MARKER) is True:
+            trimmed=row_view(row)
+            if trimmed: pubs.append(trimmed)
+        else: pubs.append(row)
+    return {**ledger,'days':days,'publications':pubs}
