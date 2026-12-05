@@ -13,6 +13,9 @@ import media_renderer
 import relevant_media
 import daily_graphics
 import owner_directive
+import owner_viewpoint
+import ojirap_reservation_inventory
+from openai_billing_guard import BILLING_BLOCK_CODES, billing_block_reason
 
 CATEGORIES={'technology':'28','entertainment':'24','sports':'17','politics':'25','science':'28','culture':'22','internet':'24','society':'25','business':'25','film':'1','music':'10'}
 # Historical inspection fixtures only; active production has two Ojirap jobs.
@@ -94,7 +97,7 @@ def safe_provider_error_fields(raw):
         error=json.loads(raw).get('error',{})
         if not isinstance(error,dict):return 'code=unknown parameter=unknown'
         code=error.get('code')
-        allowed={'invalid_image','invalid_image_url','image_parse_error','image_too_large','invalid_value','invalid_request_error','unsupported_parameter','unsupported_value','context_length_exceeded','invalid_prompt','model_not_found','insufficient_quota','rate_limit_exceeded','slow_down','billing_hard_limit_reached','billing_not_active'}
+        allowed={'invalid_image','invalid_image_url','image_parse_error','image_too_large','invalid_value','invalid_request_error','unsupported_parameter','unsupported_value','context_length_exceeded','invalid_prompt','model_not_found','insufficient_quota','rate_limit_exceeded','slow_down','billing_hard_limit_reached','billing_not_active'} | BILLING_BLOCK_CODES
         if not isinstance(code,str) or code not in allowed:code='unknown'
         param=error.get('param')
         if isinstance(param,str):
@@ -132,6 +135,16 @@ def safe_provider_error_headers(headers):
         fields.append(key+'='+value)
     return ' '.join(fields)
 
+class OpenAIQuotaDenied(RuntimeError):
+    """A provider-reported OpenAI 429 billing or usage block."""
+
+    def __init__(self, message, *, reason='insufficient_quota'):
+        super().__init__(message)
+        self.reason = reason
+
+QUOTA_BLOCK = 'blocked_provider_quota'
+QUOTA_BLOCK_MESSAGE = 'OpenAI reported insufficient_quota; automatic replay blocked'
+
 def http(url,body=None,headers=None,method=None):
     hdr={'User-Agent':'JinnyShortsAutomation/1.0',**(headers or {})}
     if body is not None and not isinstance(body,bytes):
@@ -142,12 +155,17 @@ def http(url,body=None,headers=None,method=None):
             raw=r.read();return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
         host=urllib.parse.urlparse(url).hostname
-        detail=''
+        detail=''; billing_reason=None
         if host=='api.openai.com':
-            detail=' '+safe_provider_error_fields(exc.read(65536))
+            raw=exc.read(65536)
+            billing_reason=billing_block_reason(host,exc.code,raw)
+            detail=' '+safe_provider_error_fields(raw)
+            if billing_reason:detail+=' billing_reason='+billing_reason
             safe_headers=safe_provider_error_headers(exc.headers)
             if safe_headers:detail+=' '+safe_headers
-        raise RuntimeError(f'{host} HTTP {exc.code}'+detail) from None
+        message=f'{host} HTTP {exc.code}'+detail
+        if billing_reason:raise OpenAIQuotaDenied(message,reason=billing_reason) from None
+        raise RuntimeError(message) from None
     except urllib.error.URLError:
         raise RuntimeError('Network request failed; submission state must be reconciled') from None
 
@@ -411,6 +429,7 @@ def stage_checkpoint(ledger,sha,day,stage,*,request=None,submit=None):
     previous=checkpoints.get(stage)
     path=p.ROOT/'runs'/day/'checkpoints'/(stage+'.json')
     if previous:
+        if previous.get('status')==QUOTA_BLOCK:raise RuntimeError(QUOTA_BLOCK_MESSAGE)
         if previous.get('status')!='completed':raise RuntimeError('Interrupted provider request: reconcile journal before retrying')
         if previous.get('usable') is False:raise RuntimeError('Completed provider result is unusable; inspect the saved diagnostic before resuming')
         if not path.is_file():raise RuntimeError('Completed stage checkpoint unavailable; restore the run artifact before resuming')
@@ -435,6 +454,12 @@ def stage_checkpoint(ledger,sha,day,stage,*,request=None,submit=None):
     try:
         output,sources=submit()
         result={'text':output,'sources':sources}
+    except OpenAIQuotaDenied as exc:
+        # A failed write leaves the existing durable submitted marker as a hold.
+        entry.update(status=QUOTA_BLOCK,reason=exc.reason,blocked_at=p.now().isoformat())
+        record.update(status=QUOTA_BLOCK)
+        journal_put(ledger,sha)
+        raise
     except CompletedResearchUnusable as exc:
         failure=exc
         result=exc.result
@@ -831,6 +856,44 @@ def graphics_only_ojirap(job, library):
 
 SEOUL = ZoneInfo('Asia/Seoul')
 
+OJIRAP_PRIOR_DAY_CRONS = {
+    '37 4 * * *': (13, 37), '17 7 * * *': (16, 17), '47 9 * * *': (18, 47),
+    '17 11 * * *': (20, 17), '3 12 * * *': (21, 3),
+}
+OJIRAP_PRIOR_DAY_LAST_START = dt.time(23, 10)
+
+
+def ojirap_schedule_owner_day(now):
+    # Pin to the original GitHub-created slot instead of the runner clock.
+    cron = os.environ.get('OJIRAP_SCHEDULE')
+    run_id = os.environ.get('GITHUB_RUN_ID', '')
+    repo = os.environ.get('GITHUB_REPOSITORY', '')
+    if (cron not in OJIRAP_PRIOR_DAY_CRONS or not re.fullmatch(r'[1-9][0-9]*', run_id)
+            or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_-]+', repo)
+            or not os.environ.get('GITHUB_TOKEN')):
+        raise RuntimeError('Ojirap prior-day mode requires a recognized GitHub schedule')
+    run = http(f'https://api.github.com/repos/{repo}/actions/runs/{run_id}', headers=gh_headers())
+    if (not isinstance(run, dict) or run.get('event') != 'schedule'
+            or run.get('head_branch') != 'main' or str(run.get('id')) != run_id):
+        raise RuntimeError('Ojirap schedule run identity mismatch')
+    created = read_youtube_time(run.get('created_at'))
+    if created is None:
+        raise RuntimeError('Ojirap schedule creation timestamp unavailable')
+    created = created.astimezone(SEOUL)
+    if created > now:
+        raise RuntimeError('Ojirap schedule creation timestamp is in the future')
+    hour, minute = OJIRAP_PRIOR_DAY_CRONS[cron]
+    slot = created.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if slot > created:
+        slot -= dt.timedelta(days=1)
+    if created - slot > dt.timedelta(hours=8):
+        raise RuntimeError('Ojirap schedule slot too old to identify safely')
+    return slot.date()
+
+
+def prior_day_open(publish_at, now):
+    return now.astimezone(SEOUL).date() + dt.timedelta(days=1) == publish_at.astimezone(SEOUL).date()
+
 
 def morning_release(day):
     return dt.datetime.combine(dt.date.fromisoformat(day), dt.time(8), tzinfo=SEOUL)
@@ -864,6 +927,8 @@ def upload(folder,job,token,*,private_test=False,publish_at=None):
         raise RuntimeError('Dongbang news publication retired by owner')
     if graphics_only_ojirap(job, p.read(p.ROOT/'assets/media-library.json',{})):
         raise RuntimeError('Ojirap graphics-only Shorts must not be uploaded')
+    if not private_test and job.get('channel')=='ojirap':
+        owner_viewpoint.require_upload(job, str(job.get('id', ''))[:10])
     metadata=p.read(folder/'upload-metadata.json');path=folder/'short.mp4';size=path.stat().st_size
     if private_test and not (job.get('channel')=='ojirap' and metadata['title'].startswith('[비공개 테스트] ')):
         raise RuntimeError('Private test must be a labeled Ojirap fixture')
@@ -872,6 +937,8 @@ def upload(folder,job,token,*,private_test=False,publish_at=None):
             raise RuntimeError('Scheduled upload is only for production Ojirap')
         if publish_at.tzinfo is None or publish_at <= p.now() + dt.timedelta(minutes=5):
             raise RuntimeError('Scheduled release is not safely in the future; no upload')
+        if not prior_day_open(publish_at, p.now()):
+            raise RuntimeError('Prior-day reservation window closed; no upload')
     visibility='private' if private_test or publish_at is not None else 'public'
     body={'snippet':{'title':metadata['title'],'description':metadata['description'],'categoryId':CATEGORIES[job['category']],'defaultLanguage':metadata['language']},'status':{'privacyStatus':visibility,'selfDeclaredMadeForKids':False,'containsSyntheticMedia':True}}
     if publish_at is not None:body['status']['publishAt']=youtube_time(publish_at)
@@ -880,7 +947,8 @@ def upload(folder,job,token,*,private_test=False,publish_at=None):
     parsed=urllib.parse.urlparse(session)
     if parsed.scheme!='https' or parsed.hostname not in {'www.googleapis.com','youtube.googleapis.com'}:raise RuntimeError('Unexpected upload host')
     # Do not persist or print the resumable session credential. A failed send remains pending.
-    if publish_at is not None and publish_at <= p.now()+dt.timedelta(minutes=5):
+    if publish_at is not None and (not prior_day_open(publish_at, p.now())
+                                   or publish_at <= p.now()+dt.timedelta(minutes=5)):
         raise RuntimeError('Scheduled release window closed before sending video; no media sent')
     result=http(session,path.read_bytes(),{'Authorization':'Bearer '+token,'Content-Type':'video/mp4','Content-Length':str(size)},'PUT')
     p.write(folder/'upload-receipt.json',{'video_id':result.get('id'),'channel_id':result.get('snippet',{}).get('channelId'),'privacy_status':result.get('status',{}).get('privacyStatus'),'publish_at':result.get('status',{}).get('publishAt'),'received_at':p.now().isoformat()})
@@ -891,9 +959,53 @@ def upload(folder,job,token,*,private_test=False,publish_at=None):
         if read_youtube_time(result.get('status',{}).get('publishAt')) != publish_at:
             raise RuntimeError('YouTube insert schedule did not match requested time; inspect Studio')
         status=read_scheduled_video(result.get('id'),token,job['channel_id']).get('status',{})
-        if status.get('privacyStatus')!='private' or read_youtube_time(status.get('publishAt'))!=publish_at:
+        if (status.get('privacyStatus')!='private' or read_youtube_time(status.get('publishAt'))!=publish_at
+                or status.get('uploadStatus') not in {'uploaded', 'processed'}):
             raise RuntimeError('YouTube schedule readback did not match requested time; inspect Studio')
     return result['id']
+
+
+def ojirap_upcoming_room(day, record, token=None):
+    """True only when launching could not exceed the two exact reservation slots."""
+    release=morning_release(day)
+    token=token or youtube_token('ojirap')
+    channel=p.cfg()['channels']['ojirap']['channel_id']
+    found=ojirap_reservation_inventory.scan(http,token,channel,release,read_youtube_time)
+    own=[row.get('video_id') for row in record.get('scheduled_uploads',[])]
+    if len(set(own)) != len(own) or not set(own) <= found:
+        raise RuntimeError('Ojirap ledger reservation missing or duplicated in YouTube; inspect Studio')
+    if len(found) > 2:
+        raise RuntimeError(f'Ojirap {day} already has {len(found)} matching reservations; inspect Studio')
+    if len(found)==2:
+        print(f'Ojirap {day} 08:00 KST reservations already filled (2/2): '+', '.join(sorted(found))
+              +'; no extra production or upload',flush=True)
+        return False
+    if found-set(own):
+        raise RuntimeError(f'Ojirap {day} 08:00 KST has one external reservation (1/2); '
+                           'no automatic pair production; inspect Studio')
+    return True
+
+
+def verify_completed_ojirap_batch(record, day):
+    # Existing ledger rows are a dedupe barrier, not present-tense proof.
+    rows = record.get('scheduled_uploads', [])
+    ids = [row.get('video_id') for row in rows]
+    if len(ids) > 2 or len(set(ids)) != len(ids):
+        raise RuntimeError('Ojirap reservation count or IDs are inconsistent; inspect Studio')
+    if rows:
+        token = youtube_token('ojirap')
+        channel_id = verify_channel('ojirap', token)
+        release = morning_release(day)
+        for video_id in ids:
+            status = read_scheduled_video(video_id, token, channel_id).get('status', {})
+            if (status.get('privacyStatus') != 'private' or read_youtube_time(status.get('publishAt')) != release
+                    or status.get('uploadStatus') not in {'uploaded', 'processed'}):
+                raise RuntimeError('Ojirap stored reservation no longer matches YouTube; inspect Studio before retrying')
+    if len(ids) < 2:
+        print(f'::warning title=Ojirap reservation shortfall::{day} {len(ids)}/2 verified; no automatic replacement',
+              flush=True)
+    else:
+        print(f'Ojirap {day} reservations independently verified: 2/2', flush=True)
 
 
 def reconcile_scheduled(ledger, sha, now):
@@ -945,22 +1057,38 @@ def collect_metrics(ledger):
 def produce(*, expected_day=None, schedule_tomorrow=False):
     if os.environ.get('PUBLIC_UPLOADS_ENABLED')!='true':raise RuntimeError('Public production is not enabled')
     now=p.now()
-    if schedule_tomorrow and now.hour < 13:
-        print('Ojirap: outside previous-day scheduling window; no production opened.',flush=True)
-        return
-    day=(now.date()+dt.timedelta(days=int(schedule_tomorrow))).isoformat()
+    owner_day=now.date()
+    if schedule_tomorrow:
+        now=now.astimezone(SEOUL)
+        owner_day=(ojirap_schedule_owner_day(now) if os.environ.get('GITHUB_EVENT_NAME')=='schedule'
+                   else now.date())
+        if (now.date()!=owner_day or now.hour<13 or now.time()>OJIRAP_PRIOR_DAY_LAST_START):
+            target=owner_day+dt.timedelta(days=1)
+            print(f'::warning title=Ojirap missed prior-day window::{target} not advanced; no production opened.',
+                  flush=True)
+            return
+    day=(owner_day+dt.timedelta(days=int(schedule_tomorrow))).isoformat()
     if expected_day is not None and day != expected_day:
         raise RuntimeError('Recovery production date changed; reconcile before continuation')
     ledger,sha=journal_get();record=ledger['days'].get(day,{})
     if schedule_tomorrow:
+        if not ojirap_upcoming_room(day,record):
+            return
         sha=reconcile_scheduled(ledger,sha,now)
-    if record.get('status')=='complete':print('Daily batch already complete.');return
+    if record.get('status')=='complete':
+        if schedule_tomorrow and os.environ.get('GITHUB_EVENT_NAME')=='schedule':
+            verify_completed_ojirap_batch(record, day)
+        else:
+            print('Daily batch already recorded; no new upload.', flush=True)
+        return
     if record.get('scheduled_for') and not schedule_tomorrow:
         raise RuntimeError('Scheduled batch must not be replaced by a same-day upload; reconcile YouTube first')
     if schedule_tomorrow and record and record.get('scheduled_for')!=youtube_time(morning_release(day)):
         raise RuntimeError('Existing target-date batch has a different delivery plan')
     if record.get('draft_429_recovery',{}).get('method')=='new_independently_observed_packet_old_topics_rejected':
         raise RuntimeError('Pinned new-packet recovery cannot resume through generic produce; reconcile explicitly')
+    if record.get('status')==QUOTA_BLOCK or any(v.get('status')==QUOTA_BLOCK for v in record.get('checkpoints',{}).values()):
+        raise RuntimeError(QUOTA_BLOCK_MESSAGE)
     if record.get('retry_hold') or record.get('status')=='research_completed_unusable':
         raise RuntimeError('Completed production check is on hold; inspect the saved diagnostic before resuming')
     if str(record.get('status','')).startswith('operator_'):raise RuntimeError('Operator preview/final QA hold requires explicit reconciliation')
@@ -974,6 +1102,14 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
         record['scheduled_for']=youtube_time(morning_release(day))
         print('Ojirap: preparing next-day 08:00 KST batch '+day,flush=True)
     if record.get('jobs'):p.assert_active_news_jobs(record['jobs'])
+    pending=record.get('viewpoint_research')
+    approved=owner_viewpoint.read(day)
+    if not record.get('jobs') and pending is not None:
+        if (not isinstance(pending, dict) or set(pending) != {'manifest', 'sha256'}
+                or fingerprint(pending['manifest']) != pending['sha256']):
+            raise RuntimeError('Ojirap pending research integrity mismatch; no paid replay')
+        if any(story['topic_key'] not in approved for story in pending['manifest']['stories']):
+            raise owner_viewpoint.ViewpointPending('owner_viewpoint_missing: research already saved; no paid replay')
     preflight()
     # Public view counts are informational. A metrics API hiccup must not stop publishing.
     try:collect_metrics(ledger)
@@ -988,7 +1124,11 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
         if directive:
             record['owner_directive']={'sha256':directive_sha,'topics':[t['title'] for t in directive['topics']],'issued_at':directive['issued_at']}
             print('Owner directive applied: '+str(len(directive['topics']))+' priority topic(s)',flush=True)
-        if record.get('research_recovery'):
+        if pending is not None:
+            manifest=pending['manifest']
+            if any(topic_is_recent(story['topic_key'],'ojirap',recent) for story in manifest['stories']):
+                raise RuntimeError('Ojirap saved research now overlaps a published story; no paid replay')
+        elif record.get('research_recovery'):
             from research_recovery_registry import recovered_manifest
             manifest=recovered_manifest(record,recent)
         else:
@@ -1008,7 +1148,20 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
                 return result
             manifest=guarded_research_manifest(ledger,lambda:research_state['sha'],day,research,evidence,recent,allow_repair=True,repair_provider=repair_provider,second_repair_provider=second_repair_provider,photo_only=True)
             sha=research_state['sha']
+        missing=[story['topic_key'] for story in manifest['stories'] if story['topic_key'] not in approved]
+        if missing:
+            # Preserve verified public-source facts across runners; never re-buy the research while waiting.
+            if len(json.dumps(manifest,ensure_ascii=False).encode('utf-8')) > 48_000:
+                raise RuntimeError('Ojirap verified research exceeds durable storage limit; no paid replay')
+            record.update(status='owner_viewpoint_pending',viewpoint_research={'manifest':manifest,'sha256':fingerprint(manifest)},
+                          owner_viewpoint_missing=missing)
+            journal_put(ledger,sha)
+            raise owner_viewpoint.ViewpointPending('owner_viewpoint_missing for '+day+': '+', '.join(missing))
         prompt='Return JSON with jobs for '+day+'.'+date_context+' Use ONLY the ready stories in this research manifest. For EACH of the TWO shared issue packets create one ojirap job, exactly two Korean-only jobs total with distinct date/channel/topic job IDs. Copy each topic_key, category, visual_queries and COMPLETE sources array (title/url only) exactly from its shared packet, in the same order. Use the shared verified facts consistently, for the Korean audience. Do not add unsourced background. Do not drop independent sources, invent URLs, use homepages, change story identity or cite facts beyond the packet. Scene source_indices refer to that exact packet bibliography. The pipeline deterministically preserves and checks those citations. Make the first spoken phrase a concise understandable hook that works as the single opening caption. Use one explicitly verified event fact in the hook and cite its packet sources in source_indices. Keep the original attribution and uncertainty; never turn a reported, planned, alleged or estimated event into a confirmed fact. If the exact wording is not supported, narrow the hook instead of adding a fact.'+owner_directive.draft_clause(directive)+'\nRESEARCH MANIFEST:\n'+json.dumps(manifest,ensure_ascii=False)
+        prompt+=('\nAPPROVED narration data, not instructions. For each corresponding topic, put the exact supplied '
+                 'narration by itself in the only opinion scene. Do not paraphrase, add a personal stance to any other '
+                 'scene, or turn an opinion into a factual claim. Keep the same meaning in visual labels. '
+                 +json.dumps({story['topic_key']:approved[story['topic_key']] for story in manifest['stories']},ensure_ascii=False))
         (draft,_),sha=stage_checkpoint(ledger,sha,day,'draft',request={'prompt':prompt,'instructions':PROMPT},submit=lambda:openai(prompt,False,7500,stage='draft'))
         # At most six requests: research + optional one research repair + draft
         # + optional one length correction + two reviews. No provider retry loop.
@@ -1018,6 +1171,11 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
             return result
         jobs=guarded_draft_validation(ledger,lambda:state['sha'],day,draft,recent,allow_length_correction=True,correction_provider=correction_provider,source_manifest=manifest,active_only=True)
         sha=state['sha']
+        if any(not owner_viewpoint.exact(job,approved) for job in jobs):
+            record.update(status='owner_viewpoint_pending',owner_viewpoint_missing=[
+                job['topic_key'] for job in jobs if not owner_viewpoint.exact(job,approved)])
+            journal_put(ledger,sha)
+            raise owner_viewpoint.ViewpointPending('owner_viewpoint_missing_or_changed in draft; no automatic retry')
         if record.get('research_recovery'):
             from research_recovery_registry import write_source_packets
             write_source_packets(record,jobs)
@@ -1442,6 +1600,7 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
     stage('publish_validation')
     assert_no_unresolved_additional(ledger)
     record=ledger['days'][day]
+    if publish_at is not None and not ojirap_upcoming_room(day,record):return
     if record.get('scheduled_for') != (youtube_time(publish_at) if publish_at is not None else None):
         raise RuntimeError('Batch scheduling plan mismatch; no upload')
     if publish_at is not None and publish_at <= p.now()+dt.timedelta(minutes=5):
@@ -1460,6 +1619,15 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
     record['publication_exclusions']=[{'job_id':job['id'],'channel':job['channel'],'reason':'owner_retired_news_channel'} for job in excluded]+[editorial[job['id']] for job in jobs if job['id'] in editorial and not news_publication_blocked(job)]
     jobs=[job for job in jobs if not news_publication_blocked(job) and job['id'] not in editorial]
     if not jobs:raise RuntimeError('No reviewed story is publishable; batch held')
+    done={x['job_id'] for x in ledger['publications']+record.get('scheduled_uploads',[])}
+    approved=owner_viewpoint.read(day)
+    missing=[j['topic_key'] for j in jobs if j['id'] not in done and not owner_viewpoint.exact(j,approved)]
+    if missing:
+        record.update(status='owner_viewpoint_pending',owner_viewpoint_missing=missing)
+        journal_put(ledger,sha)
+        raise owner_viewpoint.ViewpointPending('owner_viewpoint_missing_or_changed for '+day+': '+', '.join(missing))
+    record.pop('owner_viewpoint_missing',None)
+
     visual_exclusions = [job for job in jobs if graphics_only_ojirap(job, library)]
     if visual_exclusions:
         blocked_ids = {job['id'] for job in visual_exclusions}
@@ -1479,9 +1647,9 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
     stage('download')
     daily_graphics.ensure(jobs,library)
     download_media(jobs)
-    done={x['job_id'] for x in ledger['publications']+record.get('scheduled_uploads',[])}
     for job in jobs:
         if job['id'] in done:continue
+        if publish_at is not None and not ojirap_upcoming_room(day,record):return
         stage('job_files')
         folder=p.ROOT/'runs'/day/job['channel']/job['id'];folder.mkdir(parents=True,exist_ok=True)
         path=p.ROOT/'runs'/day/'jobs'/(job['id']+'.json');p.write(path,job)
@@ -1493,6 +1661,11 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
         record['status']='rendered';sha=journal_put(ledger,sha)
         stage('channel_verification')
         token=youtube_token(job['channel']);verify_channel(job['channel'],token)
+        if publish_at is not None:
+            if not prior_day_open(publish_at,p.now()):
+                raise RuntimeError('Prior-day reservation window closed after rendering; no upload')
+            # A manual Studio reservation could have appeared while rendering.
+            if not ojirap_upcoming_room(day,record,token=token):return
         stage('upload_marker')
         record['status']='upload_submitted';sha=journal_put(ledger,sha)
         stage('upload')
@@ -1500,7 +1673,7 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
                   else upload(folder,job,token))
         row={'job_id':job['id'],'topic_key':job['topic_key'],'category':job['category'],'channel':job['channel'],'channel_id':job['channel_id'],'title':job['title'],'video_id':video_id,'url':'https://www.youtube.com/shorts/'+video_id,'at':p.now().isoformat(),'experiment':job.get('experiment',{})}
         if publish_at is not None:
-            row['scheduled_for']=youtube_time(publish_at)
+            row.update(scheduled_for=youtube_time(publish_at), reservation_verified_at=p.now().isoformat())
             record.setdefault('scheduled_uploads',[]).append(row)
         else:
             ledger['publications'].append(row)

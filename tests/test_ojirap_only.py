@@ -43,6 +43,7 @@ class OjirapOnly(unittest.TestCase):
         self.assertTrue(ledger['days'][DAY]['retry_hold'])
 
     def test_two_ojirap_jobs_publish_without_english_render(self):
+        self.enterContext(patch.object(c.owner_viewpoint,'exact',return_value=True))
         jobs=active();media={}
         for j in jobs:
             for i,scene in enumerate(j['scenes']):
@@ -56,6 +57,7 @@ class OjirapOnly(unittest.TestCase):
         self.assertEqual([j['channel'] for j in ledger['publications']],['ojirap','ojirap'])
 
     def test_graphics_only_is_logged_and_not_rendered_or_uploaded(self):
+        self.enterContext(patch.object(c.owner_viewpoint,'exact',return_value=True))
         for blocked in (1, 2):
             with self.subTest(blocked=blocked):
                 jobs=active()

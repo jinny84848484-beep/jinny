@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 from .episode import Hold, PLAN_PROMPT, REPLAN_PROMPT, REVIEW_PROMPT, REVISE_PROMPT, build_episode, make_logo, narrate, parse_json, publish_time, verify_source_heat
 from .ledger import code_for, gh_headers, read_ledger, recent_dishes, write_ledger
 from .pipeline import render
-from .providers import ALARM, find_existing, http, openai_image, openai_text, upload, verify_private_test, verify_reservation, youtube_token
+from .providers import ALARM, OpenAIQuotaDenied, find_existing, http, openai_image, openai_text, upload, verify_private_test, verify_reservation, youtube_token
 
 KST = ZoneInfo('Asia/Seoul')
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +49,8 @@ PRIOR_DAY_CRONS = {'7 4 * * *': (13, 7), '7 7 * * *': (16, 7),
 PRIOR_DAY_LAST_START = (23, 10)
 MIN_TTS_CREDITS = 1200
 DONE = {'scheduled', 'found_existing'}
+QUOTA_BLOCK = 'blocked_provider_quota'
+QUOTA_BLOCK_MESSAGE = ALARM + 'OpenAI reported insufficient_quota; automatic replay blocked'
 REQUIRED_ENV = ('OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'YOUTUBE_KITCHEN_OAUTH', 'KITCHEN_VOICE_ID',
                 'GITHUB_TOKEN', 'GITHUB_REPOSITORY')
 
@@ -263,19 +265,34 @@ def run(now=None, *, target_date=None):
     ledger, sha = read_ledger()
     record = ledger.get(day, {})
     if record.get('status') in DONE:
-        print('World Kitchen ' + day + ' already scheduled: ' + str(record.get('video_id')))
+        video_id = record.get('video_id')
+        if prior_day:
+            # Ledger evidence prevents duplication; YouTube verifies the actual schedule.
+            token, _ = youtube_token()
+            verify_reservation(video_id, token, code_for(day), expected_reservation)
+            print(f'World Kitchen {day} reservation independently verified: {video_id}', flush=True)
+        else:
+            print(f'World Kitchen {day} already recorded: {video_id}', flush=True)
         return 'done'
     if record.get('status') == 'held' and record.get('attempts', 0) >= MAX_ATTEMPTS:
         print('World Kitchen ' + day + ' held after ' + str(record['attempts']) + ' attempts: ' + record.get('reason', ''))
         return 'held'
     token, uploads = preflight()
     code = code_for(day)
-    existing = find_existing(token, uploads, code)
+    existing = (find_existing(token, uploads, code, publish_at=expected_reservation) if prior_day
+                else find_existing(token, uploads, code))
     if existing:
         return remember_existing(ledger, sha, day, record, existing, token, code, expected_reservation)
     if record.get('status') == 'upload_submitted':
         raise RuntimeError('Interrupted upload for ' + day + ' and no video with ' + code + ' on the channel; '
                            'check Studio before retrying (ledger left unchanged)')
+    if record.get('status') == QUOTA_BLOCK:
+        raise RuntimeError(QUOTA_BLOCK_MESSAGE)
+    if record.get('status') == 'planning':
+        # A previous runner may have made paid calls before it stopped.
+        raise RuntimeError('Interrupted World Kitchen preparation for ' + day + '; reconcile before retrying')
+    if record.get('attempts', 0) >= MAX_ATTEMPTS:
+        raise RuntimeError('World Kitchen paid attempt limit reached for ' + day)
     # Reconcile existing uploads first, but do not spend today's attempts on a late overnight run.
     if not prior_day and now.hour < EARLIEST_PRODUCTION_HOUR:
         print(f'World Kitchen: {now:%H:%M} KST is before 09:00; no new attempt for {day}.', flush=True)
@@ -290,6 +307,10 @@ def run(now=None, *, target_date=None):
     plan = {'dish': None}
     try:
         episode = prepare(day, ledger, rejected, folder, plan)
+    except OpenAIQuotaDenied as exc:
+        ledger[day] = {**record, 'status': QUOTA_BLOCK, 'reason': exc.reason}
+        write_ledger(ledger, sha, day)
+        raise
     except Hold as exc:
         rejected_dish = plan['dish']
         if isinstance(rejected_dish, str) and rejected_dish.strip() and rejected_dish not in rejected:
@@ -299,7 +320,12 @@ def run(now=None, *, target_date=None):
         write_ledger(ledger, sha, day)
         print('::warning title=World Kitchen held::' + day + ' ' + str(exc), flush=True)
         return 'held'
-    video = render_reviewed(episode, folder)
+    try:
+        video = render_reviewed(episode, folder)
+    except OpenAIQuotaDenied as exc:
+        ledger[day] = {**record, 'status': QUOTA_BLOCK, 'reason': exc.reason}
+        write_ledger(ledger, sha, day)
+        raise
     digest = hashlib.sha256(video.read_bytes()).hexdigest()
     ready_at = datetime.now(KST)
     if prior_day and ready_at.date() != now.date():
@@ -311,7 +337,7 @@ def run(now=None, *, target_date=None):
     publish_at = expected_reservation or publish_time(ready_at)
     if prior_day:
         # A Studio reservation may appear while this run is rendering.
-        existing = find_existing(token, uploads, code)
+        existing = find_existing(token, uploads, code, publish_at=publish_at)
         if existing:
             return remember_existing(ledger, sha, day, record, existing, token, code, publish_at)
         if datetime.now(KST).date() != now.date():

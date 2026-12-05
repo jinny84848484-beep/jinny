@@ -50,6 +50,30 @@ class SafeRateDiagnostics(unittest.TestCase):
                 self.assertNotIn('SECRET',str(caught.exception))
                 self.assertIn('retry-after=2',str(caught.exception))
 
+    def test_only_exact_openai_429_is_classified_as_quota(self):
+        for host,status,detail,expected in (
+                ('api.openai.com',429,{'type':'insufficient_quota'},c.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'insufficient_quota'},c.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'credit_balance_exhausted'},c.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'organization_usage_limit_exceeded'},c.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'organization_spend_limit_exceeded'},c.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'project_spend_limit_exceeded'},c.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'api_key_spend_limit_exceeded'},c.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'message':'You have no credits remaining. SECRET'},c.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'rate_limit_exceeded','message':'You have no credits remaining. SECRET'},RuntimeError),
+                ('api.openai.com',429,{'type':'rate_limit_error','message':'insufficient_quota'},RuntimeError),
+                ('api.openai.com',500,{'type':'insufficient_quota'},RuntimeError),
+                ('example.com',429,{'type':'insufficient_quota'},RuntimeError)):
+            with self.subTest(host=host,status=status,detail=detail):
+                url='https://'+host+'/v1/responses'
+                detail={**detail,'request_id':'SECRET'}
+                error=urllib.error.HTTPError(url,status,'SECRET',{},io.BytesIO(json.dumps({'error':detail}).encode()))
+                with patch.object(c.urllib.request,'urlopen',side_effect=error) as run:
+                    with self.assertRaises(RuntimeError) as caught:c.http(url)
+                    self.assertIs(type(caught.exception),expected)
+                    self.assertNotIn('SECRET',str(caught.exception))
+                    run.assert_called_once()
+
     def test_other_provider_headers_and_body_not_logged(self):
         error=urllib.error.HTTPError('https://example.com',429,'SECRET',
             self.headers({'Retry-After':'2'}),io.BytesIO(b'SECRET'))
