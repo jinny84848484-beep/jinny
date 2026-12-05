@@ -3,10 +3,18 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: shorts-private-smoke-20261205
+  cancel-in-progress: false
 jobs:
-  diagnostic:
+  private-transport:
+    if: github.ref_name == 'shorts-private-smoke-20261205' && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [ojirap, kitchen]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -16,10 +24,12 @@ jobs:
           python-version: '3.12'
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y fonts-noto-cjk ffmpeg
+          sudo apt-get install -y ffmpeg
           python -m pip install -r requirements.txt
-      - name: Test synthetic pixels without production access
+      - name: Verify one private upload via the channel uploader
         env:
-          SHORTS_STATE_DIR: ${{ runner.temp }}/preview-state
-          IMAGEIO_FFMPEG_EXE: /usr/bin/ffmpeg
-        run: python preview_diagnostic.py
+          SHORTS_STATE_DIR: ${{ runner.temp }}/private-qa-state
+          YOUTUBE_OJIRAP_OAUTH: ${{ matrix.channel == 'ojirap' && secrets.YOUTUBE_OJIRAP_OAUTH || '' }}
+          YOUTUBE_KITCHEN_OAUTH: ${{ matrix.channel == 'kitchen' && secrets.YOUTUBE_KITCHEN_OAUTH || '' }}
+          QA_CHANNEL: ${{ matrix.channel }}
+        run: python private_upload_smoke.py "$QA_CHANNEL"
