@@ -15,6 +15,10 @@ class ScheduledDelivery(unittest.TestCase):
     vid = '0123456789A'
 
     def setUp(self):
+        # These cases isolate schedule/transport; the real viewpoint gate has its own tests.
+        self.enterContext(patch.object(oj.owner_viewpoint, 'require_upload'))
+        self.enterContext(patch.object(oj.owner_viewpoint, 'exact', return_value=True))
+        self.enterContext(patch.object(oj,'ojirap_upcoming_room',return_value=True))
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
@@ -24,7 +28,7 @@ class ScheduledDelivery(unittest.TestCase):
         self.cid = oj.p.cfg()['channels']['ojirap']['channel_id']
         self.job = {'channel':'ojirap', 'channel_id':self.cid, 'category':'society'}
         self.receipt = {'id':self.vid, 'snippet':{'channelId':self.cid},
-                        'status':{'privacyStatus':'private', 'publishAt':'2026-11-29T23:00:00Z'}}
+                        'status':{'privacyStatus':'private', 'publishAt':'2026-11-29T23:00:00Z', 'uploadStatus':'processed'}}
 
     def test_08_kst_is_previous_23_utc_even_at_year_boundary(self):
         self.assertEqual(oj.youtube_time(self.release), '2026-11-29T23:00:00Z')
@@ -60,6 +64,46 @@ class ScheduledDelivery(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError,'not safely in the future'):
                     oj.upload(self.folder,self.job,'fixture',publish_at=at)
                 init.assert_not_called()
+
+    def test_fresh_and_crossed_midnight_slots_use_originating_kst_date(self):
+        env={'GITHUB_EVENT_NAME':'schedule','GITHUB_RUN_ID':'123','GITHUB_REPOSITORY':'owner/repo',
+             'GITHUB_TOKEN':'fixture','OJIRAP_SCHEDULE':'3 12 * * *','PUBLIC_UPLOADS_ENABLED':'true'}
+        payload={'id':123,'event':'schedule','head_branch':'main','created_at':'2026-11-29T16:00:00Z'}
+        # Runner next afternoon, created just after midnight KST, prior event was 21:03 the day before.
+        now=self.previous+dt.timedelta(days=1)
+        with patch.dict(oj.os.environ,env), patch.object(oj,'http',return_value=payload), \
+             patch.object(oj.p,'now',return_value=now), patch.object(oj,'journal_get') as get:
+            self.assertEqual(oj.ojirap_schedule_owner_day(now), self.previous.date())
+            oj.produce(schedule_tomorrow=True)
+            get.assert_not_called()
+        payload['created_at']='2026-11-29T12:04:00Z'
+        with patch.dict(oj.os.environ,env), patch.object(oj,'http',return_value=payload):
+            self.assertEqual(oj.ojirap_schedule_owner_day(self.previous.replace(hour=22)),self.previous.date())
+
+    def test_bad_schedule_identity_blocks_before_ledger_open(self):
+        env={'GITHUB_EVENT_NAME':'schedule','GITHUB_RUN_ID':'123','GITHUB_REPOSITORY':'owner/repo',
+             'GITHUB_TOKEN':'fixture','OJIRAP_SCHEDULE':'3 12 * * *','PUBLIC_UPLOADS_ENABLED':'true'}
+        payload={'id':123,'event':'workflow_dispatch','head_branch':'main','created_at':'2026-11-29T12:04:00Z'}
+        with patch.dict(oj.os.environ,env), patch.object(oj,'http',return_value=payload), \
+             patch.object(oj.p,'now',return_value=self.previous.replace(hour=22)), patch.object(oj,'journal_get') as get:
+            with self.assertRaisesRegex(RuntimeError,'identity mismatch'):
+                oj.produce(schedule_tomorrow=True)
+            get.assert_not_called()
+
+    def test_after_midnight_never_creates_upload_even_before_publication(self):
+        now=self.release.replace(hour=0)
+        with patch.object(oj.p,'now',return_value=now), patch.object(oj.urllib.request,'urlopen') as init:
+            with self.assertRaisesRegex(RuntimeError,'Prior-day reservation window closed'):
+                oj.upload(self.folder,self.job,'fixture',publish_at=self.release)
+            init.assert_not_called()
+
+    def test_done_ledger_mismatch_never_counts_or_recreates_reservation(self):
+        record={'scheduled_uploads':[{'video_id':self.vid}]}
+        with patch.object(oj,'youtube_token',return_value='fixture'), \
+             patch.object(oj,'verify_channel',return_value=self.cid), \
+             patch.object(oj,'read_scheduled_video',return_value={'status':{'privacyStatus':'private'}}):
+            with self.assertRaisesRegex(RuntimeError,'no longer matches YouTube'):
+                oj.verify_completed_ojirap_batch(record,self.day)
 
     def test_late_cron_before_13_never_opens_batch(self):
         now=self.previous.replace(hour=0)

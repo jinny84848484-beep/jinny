@@ -9,6 +9,7 @@ import os
 import secrets
 import tempfile
 import unittest
+import urllib.error
 from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -177,6 +178,48 @@ class ReservationEvidence(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'Duplicate'):
                 yt.find_existing('token','UU',self.CODE)
 
+    def test_prior_day_unmarked_exact_and_off_time_reservations_fail_closed(self):
+        page = {'items':[{'snippet':{'resourceId':{'videoId':self.VIDEO}}}]}
+        item = {'id':self.VIDEO,'snippet':{'channelId':yt.TEMPLATE['channel_id']},
+                'status':{'privacyStatus':'private','uploadStatus':'processed'}}
+        for when, detail in (('2026-11-27T10:00:00.000Z','at target time'),
+                             ('2026-11-27T05:00:00Z','at a different time')):
+            with self.subTest(when=when), patch.dict(item['status'],publishAt=when), \
+                    patch.object(yt,'http',side_effect=[page,{'items':[item]}]) as get:
+                with self.assertRaisesRegex(RuntimeError,detail):
+                    yt.find_existing('token','UU',self.CODE,publish_at=self.WHEN)
+                self.assertEqual(get.call_count,2)
+                self.assertTrue(all(call.kwargs.get('method') is None and not call.args[1:]
+                                    for call in get.call_args_list))
+
+    def test_prior_day_empty_incomplete_and_wrong_channel(self):
+        page = {'items':[{'snippet':{'resourceId':{'videoId':self.VIDEO}}}]}
+        item = {'id':self.VIDEO,'snippet':{'channelId':'different channel'},
+                'status':{'privacyStatus':'private','publishAt':'2026-11-27T10:00:00Z'}}
+        with patch.object(yt,'http',side_effect=[page,{'items':[item]}]):
+            self.assertIsNone(yt.find_existing('token','UU',self.CODE,publish_at=self.WHEN))
+        with patch.object(yt,'http',return_value={'items':[]}) as get:
+            self.assertIsNone(yt.find_existing('token','UU',self.CODE,publish_at=self.WHEN))
+            get.assert_called_once()
+        with patch.object(yt,'http',side_effect=[page,{'items':[]}]), \
+                self.assertRaisesRegex(RuntimeError,'status incomplete'):
+            yt.find_existing('token','UU',self.CODE,publish_at=self.WHEN)
+
+    def test_prior_day_paginates_and_never_treats_truncated_inventory_as_clear(self):
+        empty = {'items':[],'nextPageToken':'next'}
+        page = {'items':[{'snippet':{'resourceId':{'videoId':self.VIDEO}}}]}
+        item = {'id':self.VIDEO,'snippet':{'channelId':yt.TEMPLATE['channel_id']},
+                'status':{'privacyStatus':'private','publishAt':'2026-11-27T19:00:00+09:00'}}
+        with patch.object(yt,'http',side_effect=[empty,page,{'items':[item]}]) as get, \
+                self.assertRaisesRegex(RuntimeError,'at target time'):
+            yt.find_existing('token','UU',self.CODE,publish_at=self.WHEN)
+        self.assertIn('pageToken=next',get.call_args_list[1].args[0])
+        pages = [{'items':[],'nextPageToken':str(index)} for index in range(5)]
+        with patch.object(yt,'http',side_effect=pages) as get, \
+                self.assertRaisesRegex(RuntimeError,'exceeded 250'):
+            yt.find_existing('token','UU',self.CODE,publish_at=self.WHEN)
+        self.assertEqual(get.call_count,5)
+
     def test_upload_receipt_requires_channel_marker_private_and_exact_time(self):
         data = {'id':self.VIDEO,'snippet':{'channelId':yt.TEMPLATE['channel_id'],'description':'Text\n'+self.CODE},
                 'status':{'privacyStatus':'private','publishAt':'2026-11-27T10:00:00Z','uploadStatus':'uploaded'}}
@@ -224,6 +267,7 @@ class Run(unittest.TestCase):
         evidence = {'verified_publish_at':'2026-11-27T10:00:00Z'}
         with patch.object(a,'datetime',wraps=datetime) as clock, \
              patch.object(a,'preflight',return_value=('t','UU')), \
+             patch.object(a,'youtube_token',return_value=('t','UU')), \
              patch.object(a,'find_existing',return_value=None) as search, \
              patch.object(a,'prepare',return_value={'dish':'test','title':'test'}) as prepare, \
              patch.object(a,'render_reviewed',side_effect=render), \
@@ -234,8 +278,8 @@ class Run(unittest.TestCase):
             self.assertEqual(a.run(prior,target_date=target), 'done')
         self.assertEqual(prepare.call_args.args[0],target.isoformat())
         self.assertEqual(upload.call_args.args[3],when)
-        verify.assert_called_once_with(vid,'t','WK-20261127',when)
-        self.assertEqual(search.call_args_list,[unittest.mock.call('t','UU','WK-20261127')]*2)
+        self.assertEqual(verify.call_args_list,[unittest.mock.call(vid,'t','WK-20261127',when)]*2)
+        self.assertEqual(search.call_args_list,[unittest.mock.call('t','UU','WK-20261127',publish_at=when)]*2)
         self.assertEqual(list(self.store),[target.isoformat()])
         self.assertEqual(self.writes,['planning','upload_submitted','scheduled'])
         self.assertEqual(self.store[target.isoformat()]['verified_publish_at'],'2026-11-27T10:00:00Z')
@@ -292,10 +336,48 @@ class Run(unittest.TestCase):
         self.assertEqual(self.writes,['planning','found_existing'])
         self.assertEqual(self.store[target.isoformat()]['video_id'],vid)
 
+    def test_unmarked_reservation_at_either_phase_never_inserts(self):
+        prior = NOW.replace(hour=13,minute=7)
+        target = prior.date()+timedelta(days=1)
+        def render(_,folder):
+            video = folder/'test.mp4'
+            video.write_bytes(b'mocked-video')
+            return video
+        for after_render in (False,True):
+            error = RuntimeError('Unmarked World Kitchen private reservation')
+            lookups = [None,error] if after_render else [error]
+            with self.subTest(after_render=after_render), patch.object(a,'datetime',wraps=datetime) as clock, \
+                 patch.object(a,'preflight',return_value=('t','UU')), \
+                 patch.object(a,'find_existing',side_effect=lookups), \
+                 patch.object(a,'prepare',return_value={'dish':'test','title':'test'}) as prepare, \
+                 patch.object(a,'render_reviewed',side_effect=render), patch.object(a,'upload') as upload:
+                clock.now.return_value = prior
+                with self.assertRaisesRegex(RuntimeError,'Unmarked'):
+                    a.run(prior,target_date=target)
+            self.assertEqual(prepare.call_count,int(after_render))
+            upload.assert_not_called()
+            self.assertEqual(self.writes,['planning'] if after_render else [])
+
     def test_scheduled_day_does_nothing(self):
         self.store = {DAY: {'status': 'scheduled', 'video_id': 'x'}}
         result, _ = self.quiet(preflight=lambda: self.fail('no provider call'))
         self.assertEqual(result, 'done')
+
+    def test_prior_day_done_is_read_only_but_verified_on_youtube(self):
+        prior=NOW.replace(hour=19)
+        target=prior.date()+a.timedelta(days=1)
+        self.store={target.isoformat():{'status':'scheduled','video_id':'a0123456789'}}
+        with patch.object(a,'youtube_token',return_value=('token','UU')), \
+             patch.object(a,'verify_reservation',side_effect=[{}, RuntimeError('reservation mismatch')]) as verify, \
+             patch.object(a,'prepare') as prepare, patch.object(a,'upload') as upload:
+            self.assertEqual(a.run(prior,target_date=target),'done')
+            with self.assertRaisesRegex(RuntimeError,'reservation mismatch'):
+                a.run(prior,target_date=target)
+        self.assertEqual(verify.call_count,2)
+        self.assertEqual(verify.call_args.args[-1].isoformat(),target.isoformat()+'T19:00:00+09:00')
+        self.assertEqual(self.writes,[])
+        prepare.assert_not_called()
+        upload.assert_not_called()
 
     def test_held_twice_stops_for_the_day(self):
         self.store = {DAY: {'status': 'held', 'attempts': 2, 'reason': 'r'}}
@@ -352,6 +434,103 @@ class Run(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Interrupted upload'):
             self.quiet(preflight=lambda: ('t', 'UU'), find_existing=lambda *x: None)
         self.assertEqual(self.writes, [])
+
+    def test_interrupted_prepare_and_render_remain_unreplayable(self):
+        for stage in ('prepare','render_reviewed'):
+            with self.subTest(stage=stage):
+                self.store={}; self.writes=[]
+                with patch.object(a,'preflight',return_value=('t','UU')), \
+                     patch.object(a,'find_existing',return_value=None), \
+                     patch.object(a,'prepare',return_value={}) as prepare, \
+                     patch.object(a,'render_reviewed') as render, patch.object(a,'upload') as upload:
+                    (prepare if stage=='prepare' else render).side_effect=RuntimeError('network uncertain')
+                    with self.assertRaisesRegex(RuntimeError,'network uncertain'):a.run(NOW)
+                    with self.assertRaisesRegex(RuntimeError,'Interrupted World Kitchen preparation'):a.run(NOW)
+                prepare.assert_called_once()
+                self.assertEqual(self.store[DAY]['attempts'],1)
+                self.assertEqual(self.writes,['planning'])
+                upload.assert_not_called()
+
+    def test_provider_only_types_exact_structured_openai_429(self):
+        for host,status,field,want in (
+                ('api.openai.com',429,{'type':'insufficient_quota'},yt.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'insufficient_quota'},yt.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'credit_balance_exhausted'},yt.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'organization_usage_limit_exceeded'},yt.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'organization_spend_limit_exceeded'},yt.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'project_spend_limit_exceeded'},yt.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'api_key_spend_limit_exceeded'},yt.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'message':'You have no credits remaining. SECRET'},yt.OpenAIQuotaDenied),
+                ('api.openai.com',429,{'code':'rate_limit_exceeded','message':'You have no credits remaining. SECRET'},RuntimeError),
+                ('api.openai.com',429,{'message':'insufficient_quota'},RuntimeError),
+                ('api.openai.com',500,{'code':'insufficient_quota'},RuntimeError),
+                ('example.com',429,{'type':'insufficient_quota'},RuntimeError)):
+            with self.subTest(host=host,status=status,field=field):
+                url='https://'+host+'/v1/responses'
+                body=io.BytesIO(json.dumps({'error':{**field,'request_id':'SECRET'}}).encode())
+                err=urllib.error.HTTPError(url,status,'SECRET',{},body)
+                with patch.object(yt.urllib.request,'urlopen',side_effect=err) as call:
+                    with self.assertRaises(RuntimeError) as caught:yt.http(url)
+                    call.assert_called_once()
+                self.assertIs(type(caught.exception),want)
+                if want is yt.OpenAIQuotaDenied:self.assertNotIn('SECRET',str(caught.exception))
+
+    def test_quota_terminal_write_failure_leaves_interrupted_planning(self):
+        real_save=self.save
+        def save_only_started(ledger,sha,day):
+            if ledger[day]['status'] != 'planning':raise RuntimeError('journal write uncertain')
+            return real_save(ledger,sha,day)
+        with patch.object(a,'preflight',return_value=('t','UU')), \
+             patch.object(a,'find_existing',return_value=None), \
+             patch.object(a,'prepare',side_effect=a.OpenAIQuotaDenied('quota')) as prepare, \
+             patch.object(a,'write_ledger',side_effect=save_only_started):
+            with self.assertRaisesRegex(RuntimeError,'journal write uncertain'):a.run(NOW)
+            with self.assertRaisesRegex(RuntimeError,'Interrupted World Kitchen preparation'):a.run(NOW)
+        prepare.assert_called_once()
+        self.assertEqual(self.writes,['planning'])
+
+    def test_known_quota_from_prepare_or_render_is_terminal_and_sanitized(self):
+        for stage in ('prepare','render_reviewed'):
+            with self.subTest(stage=stage):
+                self.store={}; self.writes=[]
+                with patch.object(a,'preflight',return_value=('t','UU')), \
+                     patch.object(a,'find_existing',return_value=None), \
+                     patch.object(a,'prepare',return_value={}) as prepare, \
+                     patch.object(a,'render_reviewed') as render, patch.object(a,'upload') as upload:
+                    (prepare if stage=='prepare' else render).side_effect=a.OpenAIQuotaDenied('SECRET')
+                    with self.assertRaises(a.OpenAIQuotaDenied):a.run(NOW)
+                    with self.assertRaisesRegex(RuntimeError,'insufficient_quota; automatic replay blocked'):a.run(NOW)
+                prepare.assert_called_once()
+                upload.assert_not_called()
+                self.assertEqual(self.writes,['planning',a.QUOTA_BLOCK])
+                self.assertEqual(self.store[DAY]['reason'],'insufficient_quota')
+                self.assertNotIn('SECRET',json.dumps(self.store))
+
+    def test_paid_attempt_cap_cannot_be_bypassed_by_record_status(self):
+        for status in ('planning','other'):
+            with self.subTest(status=status):
+                self.store={DAY:{'status':status,'attempts':2}}; self.writes=[]
+                with patch.object(a,'preflight',return_value=('t','UU')), \
+                     patch.object(a,'find_existing',return_value=None), patch.object(a,'prepare') as prepare:
+                    with self.assertRaisesRegex(RuntimeError,'reconcile|paid attempt limit'):a.run(NOW)
+                prepare.assert_not_called()
+                self.assertEqual(self.store[DAY]['attempts'],2)
+                self.assertEqual(self.writes,[])
+
+    def test_quota_or_interrupted_day_can_reconcile_existing_upload_without_paid_work(self):
+        prior=NOW.replace(hour=13,minute=7)
+        day=(NOW.date()+timedelta(days=1))
+        for status in ('planning',a.QUOTA_BLOCK):
+            with self.subTest(status=status):
+                self.store={day.isoformat():{'status':status,'attempts':2}}; self.writes=[]
+                with patch.object(a,'preflight',return_value=('t','UU')), \
+                     patch.object(a,'find_existing',return_value='a0123456789'), \
+                     patch.object(a,'verify_reservation',return_value={'verified_privacy_status':'private'}), \
+                     patch.object(a,'prepare') as prepare, patch.object(a,'upload') as upload, redirect_stdout(io.StringIO()):
+                    self.assertEqual(a.run(prior,target_date=day),'done')
+                prepare.assert_not_called()
+                upload.assert_not_called()
+                self.assertEqual(self.writes,['found_existing'])
 
     def test_missing_oauth_is_a_ceo_alarm(self):
         with patch.dict(os.environ, {k: 'x' for k in a.REQUIRED_ENV if k != 'YOUTUBE_KITCHEN_OAUTH'}, clear=True):

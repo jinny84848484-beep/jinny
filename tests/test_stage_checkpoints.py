@@ -76,6 +76,31 @@ class StageCheckpoints(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'reconcile'):self.checkpoint(provider)
         provider.assert_called_once()
 
+    def test_known_quota_rejection_is_durable_terminal_and_safe(self):
+        provider=Mock(side_effect=c.OpenAIQuotaDenied('PRIVATE provider detail'))
+        with self.assertRaises(c.OpenAIQuotaDenied):self.checkpoint(provider)
+        record=self.writes[-1]['days']['2026-11-05']
+        self.assertEqual(record['status'],c.QUOTA_BLOCK)
+        self.assertEqual(record['checkpoints']['research']['reason'],'insufficient_quota')
+        self.assertNotIn('PRIVATE',json.dumps(self.writes))
+        self.assertEqual(len(self.writes),2)
+        with self.assertRaisesRegex(RuntimeError,'insufficient_quota; automatic replay blocked'):
+            self.checkpoint(provider)
+        provider.assert_called_once()
+
+    def test_quota_marker_write_failure_retains_durable_submitted(self):
+        provider=Mock(side_effect=c.OpenAIQuotaDenied('quota'))
+        def save_then_fail(ledger,sha):
+            if sha != 'sha':raise RuntimeError('write uncertain')
+            self.writes.append(copy.deepcopy(ledger))
+            return 'sha-first'
+        with patch.object(c,'journal_put',side_effect=save_then_fail):
+            with self.assertRaisesRegex(RuntimeError,'write uncertain'):self.checkpoint(provider)
+        self.ledger=self.writes[-1]
+        self.assertEqual(self.ledger['days']['2026-11-05']['status'],'research_submitted')
+        with self.assertRaisesRegex(RuntimeError,'reconcile'):self.checkpoint(provider)
+        provider.assert_called_once()
+
     def test_submission_write_failure_never_calls_provider(self):
         provider=Mock()
         with patch.object(c,'journal_put',side_effect=RuntimeError('write uncertain')):
@@ -141,6 +166,13 @@ class EditorialDecision(unittest.TestCase):
         with patch.dict(c.os.environ,{'PUBLIC_UPLOADS_ENABLED':'true'}),patch.object(c,'journal_get',return_value=(ledger,'sha')),patch.object(c,'preflight') as check:
             c.produce();check.assert_not_called()
 
+    def test_quota_block_stops_produce_before_provider_work(self):
+        day=c.p.now().date().isoformat()
+        ledger={'days':{day:{'status':c.QUOTA_BLOCK}},'publications':[]}
+        with patch.dict(c.os.environ,{'PUBLIC_UPLOADS_ENABLED':'true'}),patch.object(c,'journal_get',return_value=(ledger,'sha')),patch.object(c,'preflight') as check:
+            with self.assertRaisesRegex(RuntimeError,'insufficient_quota; automatic replay blocked'):c.produce()
+            check.assert_not_called()
+
     def test_review_model_override_is_scoped_to_review(self):
         response={'status':'completed','output':[{'type':'message','content':[{'type':'output_text','text':'{}'}]}]}
         with patch.dict(c.os.environ,{'OPENAI_API_KEY':'test','OPENAI_MODEL':'draft-model','OPENAI_REVIEW_MODEL':'review-model'}),patch.object(c,'http',return_value=response) as api:
@@ -177,6 +209,8 @@ class EditorialDecision(unittest.TestCase):
 
 class ProductionResume(unittest.TestCase):
     def test_media_outage_resumes_saved_research_and_draft_without_paid_repeats(self):
+        self.enterContext(patch.object(c.owner_viewpoint,'read',return_value={'unique-event-0':'fixture','unique-event-1':'fixture'}))
+        self.enterContext(patch.object(c.owner_viewpoint,'exact',return_value=True))
         # Photo-only outage semantics; the graphics fallback would otherwise absorb it.
         patcher=patch.object(c.daily_graphics,'enabled',return_value=False);patcher.start();self.addCleanup(patcher.stop)
         day='2026-11-05';jobs=[job for job in batch() if job['channel']=='ojirap'];media={};selection={}

@@ -76,6 +76,7 @@ jobs:
           IMAGEIO_FFMPEG_EXE: /usr/bin/ffmpeg
           STAGED_SENDER_PUBLIC_KEY: ${{ inputs.staged_sender_public_key }}
           RUN_MODE: ${{ inputs.mode || 'schedule_tomorrow' }}
+          OJIRAP_SCHEDULE: ${{ github.event.schedule }}
           EXPIRE_BATCH_ID: ${{ inputs.expire_batch_id }}
           EXPIRE_RECORD_HASH: ${{ inputs.expire_record_hash }}
           EXPIRE_APPLY: ${{ inputs.expire_apply }}

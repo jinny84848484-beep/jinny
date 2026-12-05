@@ -11,13 +11,22 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .pipeline import TEMPLATE
+from openai_billing_guard import billing_block_reason
 
 ALARM = 'CEO ALARM (World Kitchen connection/credits): '
 
+
+class OpenAIQuotaDenied(RuntimeError):
+    """A provider-reported OpenAI 429 billing or usage block."""
+
+    def __init__(self, message, *, reason='insufficient_quota'):
+        super().__init__(message)
+        self.reason = reason
 
 def http(url, data=None, headers=None, method=None, timeout=180):
     body = None
@@ -31,7 +40,16 @@ def http(url, data=None, headers=None, method=None, timeout=180):
             ctype = resp.headers.get('Content-Type', '')
             return json.loads(raw.decode() or '{}') if 'json' in ctype or raw[:1] in (b'{', b'[') else raw
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode(errors='replace')[:300]
+        raw_error = exc.read(65536)
+        host = urllib.parse.urlparse(url).hostname
+        if host == 'api.openai.com':
+            billing_reason = billing_block_reason(host, exc.code, raw_error)
+            if billing_reason:
+                raise OpenAIQuotaDenied(ALARM + f'{host} HTTP {exc.code} billing_reason={billing_reason}', reason=billing_reason) from None
+            if exc.code in (401, 403):
+                raise RuntimeError(ALARM + f'{host} HTTP {exc.code} (authentication or permission)') from None
+            raise RuntimeError(f'{host} HTTP {exc.code}') from None
+        detail = raw_error.decode(errors='replace')[:300]
         if exc.code in (401, 403) or 'insufficient_quota' in detail or 'quota_exceeded' in detail:
             raise RuntimeError(ALARM + 'HTTP ' + str(exc.code) + ' from ' + urllib.parse.urlparse(url).hostname
                                + ' (key, OAuth or credits): ' + detail[:160]) from None
@@ -113,22 +131,81 @@ def youtube_token():
     return token, items[0]['contentDetails']['relatedPlaylists']['uploads']
 
 
-def find_existing(token, uploads, code):
+def find_existing(token, uploads, code, *, publish_at=None):
     # A date marker is an exact standalone line, never a substring or QA marker.
     # The authenticated uploads playlist includes recent private/scheduled videos.
-    data = http('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId='
-                + urllib.parse.quote(uploads), headers={'Authorization': 'Bearer ' + token})
     matches = set()
-    for item in data.get('items', []):
-        snippet = item.get('snippet', {})
-        if code in {line.strip() for line in snippet.get('description', '').splitlines()}:
+    page_token = None
+    seen_tokens = set()
+    for _ in range(5 if publish_at is not None else 1):
+        query = {'part': 'snippet', 'maxResults': 50, 'playlistId': uploads}
+        if page_token:
+            query['pageToken'] = page_token
+        data = http('https://www.googleapis.com/youtube/v3/playlistItems?' + urllib.parse.urlencode(query),
+                    headers={'Authorization': 'Bearer ' + token})
+        if publish_at is not None and not isinstance(data.get('items'), list):
+            raise RuntimeError('World Kitchen uploads inventory unreadable; inspect Studio before any upload')
+        recent = set()
+        for item in data.get('items', []):
+            snippet = item.get('snippet', {})
             video_id = snippet.get('resourceId', {}).get('videoId')
-            if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
-                raise RuntimeError('Invalid video ID for existing World Kitchen marker; inspect Studio')
-            matches.add(video_id)
-    if len(matches) > 1:
-        raise RuntimeError('Duplicate World Kitchen date markers; inspect Studio before any upload')
-    return next(iter(matches), None)
+            if publish_at is not None:
+                if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+                    raise RuntimeError('Invalid video ID in World Kitchen uploads inventory; inspect Studio')
+                recent.add(video_id)
+            if code in {line.strip() for line in snippet.get('description', '').splitlines()}:
+                if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
+                    raise RuntimeError('Invalid video ID for existing World Kitchen marker; inspect Studio')
+                matches.add(video_id)
+        if len(matches) > 1:
+            raise RuntimeError('Duplicate World Kitchen date markers; inspect Studio before any upload')
+        if publish_at is None or matches:
+            # Caller verifies exact channel, date, schedule and privacy before adopting.
+            return next(iter(matches), None)
+        if recent:
+            guard_unmarked_schedule(token, recent, publish_at)
+        page_token = data.get('nextPageToken')
+        if page_token is None:
+            return None
+        if not isinstance(page_token, str) or not page_token or page_token in seen_tokens:
+            raise RuntimeError('World Kitchen uploads pagination unreadable; inspect Studio before any upload')
+        seen_tokens.add(page_token)
+    raise RuntimeError('World Kitchen uploads inventory exceeded 250 videos; inspect Studio before any upload')
+
+
+def guard_unmarked_schedule(token, recent, publish_at):
+    # A single batched, read-only status lookup for the same bounded recent uploads.
+    response = http('https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id='
+                    + ','.join(sorted(recent)), headers={'Authorization': 'Bearer ' + token})
+    items = response.get('items', [])
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items) \
+            or len(items) != len(recent) or {item.get('id') for item in items} != recent:
+        raise RuntimeError('World Kitchen uploads status incomplete; inspect Studio before any upload')
+    kst = ZoneInfo('Asia/Seoul')
+    day = publish_at.astimezone(kst).date()
+    for item in items:
+        channel = item.get('snippet', {}).get('channelId')
+        if not channel:
+            raise RuntimeError('World Kitchen upload channel unreadable; inspect Studio before any upload')
+        if channel != TEMPLATE['channel_id']:
+            continue
+        status = item.get('status', {})
+        privacy = status.get('privacyStatus')
+        if privacy not in {'public', 'unlisted', 'private'}:
+            raise RuntimeError('World Kitchen upload privacy unreadable; inspect Studio before any upload')
+        scheduled = status.get('publishAt')
+        if privacy != 'private' or scheduled is None:
+            continue
+        try:
+            when = datetime.fromisoformat(scheduled.replace('Z', '+00:00'))
+            if when.tzinfo is None:
+                raise ValueError('timezone required')
+        except (AttributeError, TypeError, ValueError):
+            raise RuntimeError('World Kitchen publishAt unreadable; inspect Studio before any upload') from None
+        if when.astimezone(kst).date() == day:
+            detail = 'at target time' if when == publish_at else 'at a different time on target day'
+            raise RuntimeError(f'Unmarked World Kitchen private reservation {detail}: '
+                               f'{item["id"]}; inspect Studio before any upload')
 
 
 def verify_reservation(video_id, token, code, publish_at):

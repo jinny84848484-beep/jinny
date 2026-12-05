@@ -139,7 +139,8 @@ class StoryExclusion(unittest.TestCase):
         jobs, media = self.jobs_and_media()
         ledger, _ = self.review(jobs, media, {jobs[1]['id']: 'factual_claim'})
         rendered = []
-        with patch.object(c.p, 'ROOT', Path(self.tmp.name)), patch.object(c, 'journal_put', return_value='sha'), \
+        with patch.object(c.owner_viewpoint,'exact',return_value=True), \
+                patch.object(c.p, 'ROOT', Path(self.tmp.name)), patch.object(c, 'journal_put', return_value='sha'), \
                 patch.object(c, 'download_media'), patch.object(c.media_renderer, 'render', side_effect=lambda path: rendered.append(Path(path).stem) or (_ for _ in ()).throw(RuntimeError('stop after first render'))), \
                 patch.object(c, 'assert_no_unresolved_additional'), patch.object(c, 'assert_additional_day_budget'):
             with self.assertRaisesRegex(RuntimeError, 'stop after first render'):

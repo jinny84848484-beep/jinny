@@ -81,6 +81,8 @@ class ResearchRecovery(unittest.TestCase):
             gen.assert_called_once()
 
     def test_produce_persists_completed_failure_before_any_render_or_upload(self):
+        self.enterContext(patch.object(c.owner_viewpoint,'read',return_value={'unique-event-0':'fixture','unique-event-1':'fixture'}))
+        self.enterContext(patch.object(c.owner_viewpoint,'exact',return_value=True))
         day=c.p.now().date().isoformat()
         for failure_stage in ['research','editorial_review']:
             with self.subTest(stage=failure_stage):
