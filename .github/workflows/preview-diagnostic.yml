@@ -1,25 +1,49 @@
-name: Offline Preview Diagnostic
+name: Preview diagnostic without publishing
 on:
   workflow_dispatch:
-permissions:
-  contents: read
+    inputs:
+      expected_organization_digest:
+        description: SHA-256 of the verified organization ID. Never enter a key or an ID.
+        required: true
+        type: string
+permissions: {}
 jobs:
-  diagnostic:
+  billing-link:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/shorts-credit-link-check-20261205' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y fonts-noto-cjk ffmpeg
-          python -m pip install -r requirements.txt
-      - name: Test synthetic pixels without production access
+      - name: Compare the deployed credential organization with the funded organization (read-only)
         env:
-          SHORTS_STATE_DIR: ${{ runner.temp }}/preview-state
-          IMAGEIO_FFMPEG_EXE: /usr/bin/ffmpeg
-        run: python preview_diagnostic.py
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          EXPECTED_DIGEST: ${{ inputs.expected_organization_digest }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, hmac, json, os, re, urllib.error, urllib.request
+          expected = os.environ.get('EXPECTED_DIGEST', '')
+          key = os.environ.get('OPENAI_API_KEY', '')
+          if not key or not re.fullmatch(r'[a-f0-9]{64}', expected):
+              raise SystemExit('Missing or invalid diagnostic input; no request sent.')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          request = urllib.request.Request('https://api.openai.com/v1/models',
+                                           headers={'Authorization': 'Bearer ' + key})
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
+                  organization = response.headers.get('openai-organization', '').strip()
+                  ids = {m.get('id') for m in json.load(response).get('data', []) if isinstance(m, dict)}
+          except urllib.error.HTTPError as e:
+              raise SystemExit('Models read returned HTTP ' + str(e.code) + '; did not verify billing link.') from None
+          except (OSError, ValueError):
+              raise SystemExit('Models read failed; did not verify billing link.') from None
+          if not organization:
+              raise SystemExit('Credential authenticated; no organization header was returned.')
+          if not re.fullmatch(r'org[-_][A-Za-z0-9]+', organization):
+              raise SystemExit('Credential authenticated; organization header was not an ID.')
+          if not hmac.compare_digest(hashlib.sha256(organization.encode()).hexdigest(), expected):
+              raise SystemExit('Credential authenticated but associated organization does not match.')
+          print('Funded organization ID matches the deployed credential.')
+          print('Configured text model listed: ' + ('yes' if 'gpt-5.4' in ids else 'no'))
+          print('No generation, uploads, journal writes or purchases.')
+          PY
