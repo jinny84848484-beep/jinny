@@ -15,6 +15,9 @@ class ScheduledDelivery(unittest.TestCase):
     vid = '0123456789A'
 
     def setUp(self):
+        # Scheduled Actions also run these offline fixtures. Default to a non-cron
+        # event; tests exercising cron explicitly provide their own event metadata.
+        self.enterContext(patch.dict(oj.os.environ, {'GITHUB_EVENT_NAME': 'workflow_dispatch'}))
         # These cases isolate schedule/transport; the real viewpoint gate has its own tests.
         self.enterContext(patch.object(oj.owner_viewpoint, 'require_upload'))
         self.enterContext(patch.object(oj.owner_viewpoint, 'exact', return_value=True))
