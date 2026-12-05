@@ -1,6 +1,7 @@
 """Exact, pre-approved Ojirap opinion, separate from non-approval topic directives."""
 import datetime as dt
 import json
+import os
 import re
 import unicodedata
 
@@ -11,23 +12,36 @@ class ViewpointPending(RuntimeError):
     pass
 
 
+def hosted():
+    return os.environ.get('OJIRAP_HOSTED_PRIVATE') == '1'
+
+
 def read(day):
     try:
         if dt.date.fromisoformat(day).isoformat() != day:
             return {}
     except (ValueError, TypeError):
         return {}
-    folder = p.ROOT / 'directives' / 'ojirap' / 'viewpoints'
-    path = folder / (day + '.json')
-    if any(x.is_symlink() for x in (folder, folder.parent, folder.parent.parent, path)):
-        return {}
-    try:
-        with path.open('rb') as f:
-            raw = f.read(6001)
-        if len(raw) > 6000:
+    if hosted():
+        # Do not read a checkout file here: in the hosted workflow it would be public.
+        raw = os.environ.get('OJIRAP_VIEWPOINT_PACKET','')
+        if len(raw.encode('utf-8')) > 6000:
             return {}
+    else:
+        folder = p.ROOT / 'directives' / 'ojirap' / 'viewpoints'
+        path = folder / (day + '.json')
+        if any(x.is_symlink() for x in (folder, folder.parent, folder.parent.parent, path)):
+            return {}
+        try:
+            with path.open('rb') as f:
+                raw = f.read(6001)
+            if len(raw) > 6000:
+                return {}
+        except OSError:
+            return {}
+    try:
         data = json.loads(raw)
-    except (OSError, ValueError):
+    except (ValueError,UnicodeError):
         return {}
     if (not isinstance(data, dict) or set(data) != {'day', 'approved_by', 'viewpoints'}
             or data['day'] != day or data['approved_by'] != 'CEO'):

@@ -77,13 +77,31 @@ jobs:
           STAGED_SENDER_PUBLIC_KEY: ${{ inputs.staged_sender_public_key }}
           RUN_MODE: ${{ inputs.mode || 'schedule_tomorrow' }}
           OJIRAP_SCHEDULE: ${{ github.event.schedule }}
+          OJIRAP_VIEWPOINT_PACKET: ${{ (github.event_name == 'schedule' || inputs.mode == 'produce' || inputs.mode == 'schedule_tomorrow') && secrets.OJIRAP_VIEWPOINT_PACKET || '' }}
           EXPIRE_BATCH_ID: ${{ inputs.expire_batch_id }}
           EXPIRE_RECORD_HASH: ${{ inputs.expire_record_hash }}
           EXPIRE_APPLY: ${{ inputs.expire_apply }}
           EXPIRE_CONFIRM_NO_UPLOAD: ${{ inputs.expire_confirm_no_upload }}
           EXTERNAL_VIDEO: ${{ inputs.external_video }}
         run: |
-          if [ "$RUN_MODE" = "operator_preview_20261117" ]; then
+          if [ "$RUN_MODE" = "schedule_tomorrow" ] || [ "$RUN_MODE" = "produce" ]; then
+            # The hosted speech/draft pipeline may log content in errors. Keep the
+            # entire private output ephemeral; the public ledger carries safe metadata.
+            umask 077
+            private_log="$(mktemp "${RUNNER_TEMP}/ojirap-private.XXXXXX")"
+            trap 'rm -f "$private_log"' EXIT
+            if OJIRAP_HOSTED_PRIVATE=1 python cloud_runner.py "$RUN_MODE" >"$private_log" 2>&1; then
+              echo "Hosted Ojirap command returned successfully; check journal and YouTube for actual status."
+            else
+              rc=$?
+              case "$rc" in
+                45) echo "::error title=Hosted Ojirap::Private release approvals are missing or did not match." ;;
+                46) echo "::error title=Hosted Ojirap::Provider reported a billing or usage block; no automatic replay." ;;
+                *) echo "::error title=Hosted Ojirap::Stopped safely; use checked journal metadata and authorized reconciliation." ;;
+              esac
+              exit "$rc"
+            fi
+          elif [ "$RUN_MODE" = "operator_preview_20261117" ]; then
             python operator_review_recovery_20261117.py
           elif [ "$RUN_MODE" = "recover_json_input_20261117" ]; then
             python json_input_recovery_20261117.py
@@ -108,15 +126,5 @@ jobs:
           else
             python cloud_runner.py "$RUN_MODE"
           fi
-      - name: Save produced media
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: shorts-${{ github.run_id }}
-          path: runs/
-          if-no-files-found: ignore
-          retention-days: 7
-
-
-
-
+      # No public Actions artifacts: runs/ can contain drafts, approved text,
+      # narration, scheduled video files, and provider request/response contents.

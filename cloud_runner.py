@@ -14,6 +14,7 @@ import relevant_media
 import daily_graphics
 import owner_directive
 import owner_viewpoint
+import ojirap_public_journal as private_journal
 import ojirap_reservation_inventory
 from openai_billing_guard import BILLING_BLOCK_CODES, billing_block_reason
 
@@ -180,7 +181,7 @@ def journal_get():
         raise
 
 def journal_put(value,sha):
-    body={'message':'Update automation journal [skip ci]','content':base64.b64encode(json.dumps(value,ensure_ascii=False,indent=2).encode()).decode()}
+    body={'message':'Update automation journal [skip ci]','content':base64.b64encode(json.dumps(private_journal.view(value),ensure_ascii=False,indent=2).encode()).decode()}
     if sha:body['sha']=sha
     result=http('https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/state/ledger.json',body,gh_headers(),'PUT')
     return result['content']['sha']
@@ -634,7 +635,8 @@ def recent_manual_topics(today, rows=None):
 
 
 def topic_is_recent(key,channel,recent):
-    return key in recent or (channel,key) in recent or ('*',key) in recent
+    hashed=private_journal.topic_hash(key)
+    return key in recent or (channel,key) in recent or ('*',key) in recent or (channel,hashed) in recent or ('*',hashed) in recent
 
 
 def valid_fact_packet(packet):
@@ -1097,7 +1099,19 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
     if not record and now.hour < 5:
         print('Ojirap: before 05:00 KST; no new Daily Shorts batch opened for '+day,flush=True)
         return
+    if owner_viewpoint.hosted():
+        approved = owner_viewpoint.read(day)
+        if len(approved) != 2:
+            raise owner_viewpoint.ViewpointPending('private_date_scoped_opinions_missing')
+        if record.get(private_journal.MARKER) is True and record.get('status') != 'complete':
+            # Drafts are deliberately not recoverable from the public ledger.
+            raise RuntimeError('Private production interruption: reconcile before any replay')
+        if record:
+            # Do not carry an older plaintext production record into private mode.
+            raise RuntimeError('Existing public production record requires explicit reconciliation')
     record=ledger['days'].setdefault(day,{})
+    if owner_viewpoint.hosted():
+        record[private_journal.MARKER] = True
     if schedule_tomorrow:
         record['scheduled_for']=youtube_time(morning_release(day))
         print('Ojirap: preparing next-day 08:00 KST batch '+day,flush=True)
@@ -1137,6 +1151,9 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
             else:
                 collection=p.collect();trends=p.read(collection['path'])
                 prompt='Today is '+p.now().isoformat()+'.'+date_context+' Research two different recent Korean issues, for Ojirap Korean commentary only, using YouTube, public Instagram and Google Trends signals plus official/original reporting. Compare YouTube and Instagram signals separately with dated specific URLs; do not invent view counts, growth rates or trending rankings. If a platform signal is inaccessible or unverified, say so and prioritize verified news importance over unsupported popularity. Social posts identify interest, not factual proof or reuse permission. Public TikTok/Reels may identify a trend but are not proof or permission to reuse video. Do not research or prepare retired English-channel adaptations. Verify facts against at least two independent sources per story. Exclude recent topics: '+json.dumps(sorted(recent))+owner_directive.research_clause(directive)+'\nTrend candidates:\n'+json.dumps(trends,ensure_ascii=False)
+                if owner_viewpoint.hosted():
+                    prompt+=('\nPlan only these exact public subject identifiers: '+json.dumps(sorted(approved))+
+                             '. Return exactly these two topic_key values without renaming. If facts cannot be verified, do not substitute another subject.')
                 rules=research_instructions(photo_only=True)
                 (research,evidence),sha=stage_checkpoint(ledger,sha,day,'research',request={'prompt':prompt,'instructions':rules},submit=lambda:openai(prompt,True,5000,instructions=rules,stage='research'))
             research_state={'sha':sha}
@@ -1672,6 +1689,8 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
         video_id=(upload(folder,job,token,publish_at=publish_at) if publish_at is not None
                   else upload(folder,job,token))
         row={'job_id':job['id'],'topic_key':job['topic_key'],'category':job['category'],'channel':job['channel'],'channel_id':job['channel_id'],'title':job['title'],'video_id':video_id,'url':'https://www.youtube.com/shorts/'+video_id,'at':p.now().isoformat(),'experiment':job.get('experiment',{})}
+        if record.get(private_journal.MARKER) is True:
+            row[private_journal.MARKER]=True
         if publish_at is not None:
             row.update(scheduled_for=youtube_time(publish_at), reservation_verified_at=p.now().isoformat())
             record.setdefault('scheduled_uploads',[]).append(row)
@@ -1695,5 +1714,9 @@ if __name__=='__main__':
             from staged_runner import run_staged
             run_staged(reserved=True) if args.mode=='stage_dec1_reserved_recovery' else run_staged()
     except Exception as exc:
-        # Provider response bodies and credentials never go into Actions logs.
+        if owner_viewpoint.hosted():
+            if isinstance(exc, owner_viewpoint.ViewpointPending):sys.exit(45)
+            if isinstance(exc, OpenAIQuotaDenied):sys.exit(46)
+            sys.exit(47)
+        # Legacy/manual diagnostics are unchanged; the hosted path never emits raw text.
         print('Automation stopped: '+str(exc)[:250],file=sys.stderr);sys.exit(1)
