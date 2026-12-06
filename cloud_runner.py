@@ -829,12 +829,12 @@ def download_media(jobs):
     for name in {s.get('media') for j in jobs for s in j['scenes'] if isinstance(s.get('media'),str)}:
         media=lib[name];target=(p.ROOT/media['path']).resolve()
         if not target.is_relative_to(p.ROOT.resolve()):raise ValueError('Unsafe media path')
+        if target.exists() and media.get('license')!='Pixabay Content License':continue
         # Only editorially approved download URLs, never model-generated network targets.
         url=media.get('url','')
         if not relevant_media.allowed_image(media) or not media.get('relevance_verified'):raise RuntimeError('Reviewed directly relevant media required: '+name)
         if target.exists():
-            if media.get('license')=='Pixabay Content License':
-                with target.open('rb') as cached:relevant_media.verify_image_bytes(media,cached.read(80_000_001))
+            with target.open('rb') as cached:relevant_media.verify_image_bytes(media,cached.read(80_000_001))
             continue
         target.parent.mkdir(parents=True,exist_ok=True)
         request=urllib.request.Request(url,headers={'User-Agent':'JinnyShorts/1.0 (https://github.com/jinny84848484-beep/jinny)'})

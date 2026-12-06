@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.error import URLError
 from unittest.mock import patch
 
+import cloud_runner as c
 import pipeline as p
 import relevant_media as m
 from world_kitchen import daily as k
@@ -43,6 +44,15 @@ class Discovery(unittest.TestCase):
         m.verify_image_bytes(asset,b'verified example')
         with self.assertRaisesRegex(ValueError,'no longer match'):
             m.verify_image_bytes(asset,b'changed at CDN')
+
+    def test_prefetched_local_media_remains_offline(self):
+        with tempfile.TemporaryDirectory() as t, patch.object(p,'ROOT',Path(t)), patch.object(c.urllib.request,'urlopen') as net:
+            asset=Path(t)/'assets'/'legacy.png'
+            asset.parent.mkdir()
+            asset.write_bytes(b'local verified fixture')
+            p.write(asset.parent/'media-library.json', {'legacy':{'path':'assets/legacy.png'}})
+            c.download_media([{'scenes':[{'media':'legacy'}]}])
+            net.assert_not_called()
 
     def test_catalog_rejects_unreviewed_unrelated_or_swapped_media(self):
         invalid=[
