@@ -16,6 +16,7 @@ import owner_directive
 import owner_viewpoint
 import ojirap_public_journal as private_journal
 import ojirap_reservation_inventory
+from prior_day_recovery import ReleaseSlotUnavailable, manual_release_date
 from openai_billing_guard import BILLING_BLOCK_CODES, billing_block_reason
 
 CATEGORIES={'technology':'28','entertainment':'24','sports':'17','politics':'25','science':'28','culture':'22','internet':'24','society':'25','business':'25','film':'1','music':'10'}
@@ -889,7 +890,7 @@ def ojirap_schedule_owner_day(now):
     if slot > created:
         slot -= dt.timedelta(days=1)
     if created - slot > dt.timedelta(hours=8):
-        raise RuntimeError('Ojirap schedule slot too old to identify safely')
+        raise ReleaseSlotUnavailable('Ojirap schedule slot too old to identify safely')
     return slot.date()
 
 
@@ -1703,12 +1704,26 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
     stage('completion_marker')
     record['status']='complete';record['completed_at']=p.now().isoformat();journal_put(ledger,sha)
 
+def run_release_slot_recovery(release_date):
+    target = manual_release_date(release_date, p.now(), os.environ,
+                                 earliest=dt.time(13), latest=OJIRAP_PRIOR_DAY_LAST_START)
+    # Preserve the exact day across any delay before opening the journal.
+    day = target.isoformat()
+    produce(schedule_tomorrow=True, expected_day=day)
+    # A clean pipeline return may still mean a held/short batch. Count native
+    # reservations before distinguishing a recovered slot from an incomplete run.
+    ledger, _ = journal_get()
+    if ojirap_upcoming_room(day, ledger['days'].get(day, {})):
+        raise RuntimeError('Ojirap recovery did not verify both native reservations')
+
+
 if __name__=='__main__':
-    a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','produce','schedule_tomorrow','stage_produce','stage_dec1_reserved_recovery','expire_stale_additional']);args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','produce','schedule_tomorrow','recover_release_slot','stage_produce','stage_dec1_reserved_recovery','expire_stale_additional']);args=a.parse_args()
     try:
         if args.mode=='preflight':preflight()
         elif args.mode=='produce':produce()
         elif args.mode=='schedule_tomorrow':produce(schedule_tomorrow=True)
+        elif args.mode=='recover_release_slot':run_release_slot_recovery(os.environ.get('TARGET_RELEASE_DATE'))
         elif args.mode=='expire_stale_additional':expire_stale_additional()
         else:
             from staged_runner import run_staged
@@ -1717,6 +1732,7 @@ if __name__=='__main__':
         if owner_viewpoint.hosted():
             if isinstance(exc, owner_viewpoint.ViewpointPending):sys.exit(45)
             if isinstance(exc, OpenAIQuotaDenied):sys.exit(46)
+            if isinstance(exc, ReleaseSlotUnavailable):sys.exit(48)
             sys.exit(47)
         # Legacy/manual diagnostics are unchanged; the hosted path never emits raw text.
         print('Automation stopped: '+str(exc)[:250],file=sys.stderr);sys.exit(1)

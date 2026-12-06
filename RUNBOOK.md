@@ -108,3 +108,25 @@ day's total. Never publish a past reservation immediately. The manual workflow
 mode `produce` remains a same-day recovery and cannot replace an already
 scheduled batch; use `schedule_tomorrow` only to start the existing next-day
 path under the same quality, concurrency, channel and spend controls.
+
+### Date-pinned backup when a cron slot is missing or delayed
+
+For either **Daily Shorts** (08:00 KST) or **World Kitchen daily**
+(19:00 KST), use Actions → Run workflow on `main` with
+`mode=recover_release_slot` and the exact `target_release_date`
+(`YYYY-MM-DD`, Korean calendar). Run inside the prior-day 13:00–23:10
+KST start window, allowing rendering time before midnight. This does
+not replay the original cron, shift to a different date, or fall back
+to same-day immediate publishing. The manual mode can also be called
+by a separately approved dispatch scheduler; this change does not
+install one. Never invoke to retry an unresolved billing or interrupted
+operation. Check the target and existing reservations before triggering.
+
+Both paths reuse the production lock, target-day journal, YouTube
+duplicate checks and editorial criteria. Ojirap additionally requires the
+same date/topic-scoped owner approval. An empty or incomplete run is
+not a confirmed backup: read back both Ojirap reservations or the one
+Kitchen reservation at its fixed slot. If a provider billing/usage block
+persists, do not repeat paid requests or assume another secret/project
+is authorized. Separately verified, fully reviewed media must use the
+authorized native fallback instead.

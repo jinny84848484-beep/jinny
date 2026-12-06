@@ -23,13 +23,15 @@ import os
 import re
 import sys
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .episode import Hold, PLAN_PROMPT, REPLAN_PROMPT, REVIEW_PROMPT, REVISE_PROMPT, build_episode, make_logo, narrate, parse_json, publish_time, verify_source_heat
 from .ledger import code_for, gh_headers, read_ledger, recent_dishes, write_ledger
 from .pipeline import render
+from prior_day_recovery import ReleaseSlotUnavailable, manual_release_date
+
 from .providers import ALARM, OpenAIQuotaDenied, find_existing, http, openai_image, openai_text, upload, verify_private_test, verify_reservation, youtube_token
 
 KST = ZoneInfo('Asia/Seoul')
@@ -228,7 +230,7 @@ def scheduled_run_day():
     if slot > created:
         slot -= timedelta(days=1)
     if created - slot > timedelta(hours=8):
-        raise RuntimeError('World Kitchen schedule slot too old to identify safely')
+        raise ReleaseSlotUnavailable('World Kitchen schedule slot too old to identify safely')
     return slot.date()
 
 
@@ -240,6 +242,16 @@ def run_schedule_tomorrow(now=None):
         print(f'::warning title=World Kitchen missed prior-day window::{target} not advanced to another date', flush=True)
         return 'prior_day_window_closed'
     return run(now, target_date=target)
+
+
+def recover_release_slot(release_date, now=None):
+    now = now or datetime.now(KST)
+    target = manual_release_date(release_date, now, os.environ,
+                                 earliest=time(13), latest=time(*PRIOR_DAY_LAST_START))
+    result = run(now.astimezone(KST), target_date=target)
+    if result not in {'scheduled', 'done'}:
+        raise RuntimeError('World Kitchen recovery did not verify a native YouTube reservation: ' + str(result))
+    return result
 
 
 def remember_existing(ledger, sha, day, record, video_id, token, code, expected_reservation):
@@ -396,6 +408,8 @@ def main(argv=None):
         return run_private_test()
     if argv == ['--schedule-tomorrow']:
         return run_schedule_tomorrow()
+    if argv == ['--recover-release-slot']:
+        return recover_release_slot(os.environ.get('TARGET_RELEASE_DATE'))
     if not argv:
         return run()
     raise RuntimeError('Unknown mode')
