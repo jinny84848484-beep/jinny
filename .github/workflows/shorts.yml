@@ -3,10 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Preflight checks connections; produce is same-day recovery; schedule_tomorrow reserves next-day 08:00 KST'
+        description: 'Preflight checks connections; produce is same-day recovery; recover_release_slot reserves an explicit next-day 08:00 KST slot'
         type: choice
-        options: [preflight, operator_preview_20261117, recover_json_input_20261117, recover_new_packet_20261117, recover_draft_429_20261117, produce, schedule_tomorrow, stage_produce, stage_dec1_reserved_recovery, recover_saved_reviews, recover_research_manifest, recover_research_manifest_20261115, recover_research_manifest_20261116, clarify_date_20261115, recheck_editorial_policy, resume_reviewed, expire_stale_additional]
+        options: [preflight, operator_preview_20261117, recover_json_input_20261117, recover_new_packet_20261117, recover_draft_429_20261117, produce, schedule_tomorrow, recover_release_slot, stage_produce, stage_dec1_reserved_recovery, recover_saved_reviews, recover_research_manifest, recover_research_manifest_20261115, recover_research_manifest_20261116, clarify_date_20261115, recheck_editorial_policy, resume_reviewed, expire_stale_additional]
         default: preflight
+      target_release_date:
+        description: 'recover_release_slot only: explicit next KST date (YYYY-MM-DD)'
+        type: string
+        required: false
       expire_batch_id:
         description: expire_stale_additional only - batch id (e.g. 2026-11-07-extra-01)
         type: string
@@ -76,15 +80,20 @@ jobs:
           IMAGEIO_FFMPEG_EXE: /usr/bin/ffmpeg
           STAGED_SENDER_PUBLIC_KEY: ${{ inputs.staged_sender_public_key }}
           RUN_MODE: ${{ inputs.mode || 'schedule_tomorrow' }}
+          TARGET_RELEASE_DATE: ${{ inputs.target_release_date }}
           OJIRAP_SCHEDULE: ${{ github.event.schedule }}
-          OJIRAP_VIEWPOINT_PACKET: ${{ (github.event_name == 'schedule' || inputs.mode == 'produce' || inputs.mode == 'schedule_tomorrow') && secrets.OJIRAP_VIEWPOINT_PACKET || '' }}
+          OJIRAP_VIEWPOINT_PACKET: ${{ (github.event_name == 'schedule' || inputs.mode == 'produce' || inputs.mode == 'schedule_tomorrow' || inputs.mode == 'recover_release_slot') && secrets.OJIRAP_VIEWPOINT_PACKET || '' }}
           EXPIRE_BATCH_ID: ${{ inputs.expire_batch_id }}
           EXPIRE_RECORD_HASH: ${{ inputs.expire_record_hash }}
           EXPIRE_APPLY: ${{ inputs.expire_apply }}
           EXPIRE_CONFIRM_NO_UPLOAD: ${{ inputs.expire_confirm_no_upload }}
           EXTERNAL_VIDEO: ${{ inputs.external_video }}
         run: |
-          if [ "$RUN_MODE" = "schedule_tomorrow" ] || [ "$RUN_MODE" = "produce" ]; then
+          if [ -n "$TARGET_RELEASE_DATE" ] && [ "$RUN_MODE" != "recover_release_slot" ]; then
+            echo "::error title=Hosted Ojirap::Use recover_release_slot with a target release date."
+            exit 48
+          fi
+          if [ "$RUN_MODE" = "schedule_tomorrow" ] || [ "$RUN_MODE" = "produce" ] || [ "$RUN_MODE" = "recover_release_slot" ]; then
             # The hosted speech/draft pipeline may log content in errors. Keep the
             # entire private output ephemeral; the public ledger carries safe metadata.
             umask 077
@@ -96,6 +105,7 @@ jobs:
               rc=$?
               case "$rc" in
                 45) echo "::error title=Hosted Ojirap::Private release approvals are missing or did not match." ;;
+                48) echo "::error title=Hosted Ojirap::The prior-day release slot could not be identified or is closed; no automatic rollover." ;;
                 46) echo "::error title=Hosted Ojirap::Provider reported a billing or usage block; no automatic replay." ;;
                 *) echo "::error title=Hosted Ojirap::Stopped safely; use checked journal metadata and authorized reconciliation." ;;
               esac
