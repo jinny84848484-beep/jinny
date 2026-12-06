@@ -68,6 +68,7 @@ jobs:
         run: python tests/run_offline.py
       - name: Run automation
         env:
+          OJIRAP_CURATED_STOCK_JSON: ${{ vars.OJIRAP_CURATED_STOCK_JSON }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           DAILY_TTS_CAP: ${{ vars.SHORTS_DAILY_TTS_CREDITS }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}

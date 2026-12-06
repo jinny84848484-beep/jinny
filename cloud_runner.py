@@ -532,15 +532,16 @@ def openai(prompt,search=False,max_tokens=6500,images=None,*,instructions=None,s
 def review_image(media):
     """Send bounded, decoded photo bytes instead of fragile third-party hotlinks."""
     from PIL import Image,ImageOps
-    url=media.get('url','');parsed=urllib.parse.urlparse(url)
-    if parsed.scheme!='https' or parsed.hostname!='upload.wikimedia.org':raise ValueError('Unapproved review image host')
+    url=media.get('url','')
+    if not relevant_media.allowed_image(media):raise ValueError('Unapproved review image host or license')
     path=(p.ROOT/media['path']).resolve()
     if not path.is_relative_to(p.ROOT.resolve()):raise ValueError('Unsafe review image path')
     if path.is_file():raw=path.read_bytes()
     else:
         request=urllib.request.Request(url,headers={'User-Agent':'JinnyShorts/1.0 (https://github.com/jinny84848484-beep/jinny)'})
-        with urllib.request.urlopen(request,timeout=60) as response:raw=response.read(80_000_001)
+        with relevant_media.photo_response(request,media) as response:raw=response.read(80_000_001)
     if len(raw)>80_000_000:raise ValueError('Review image size limit')
+    relevant_media.verify_image_bytes(media,raw)
     with Image.open(io.BytesIO(raw)) as source:
         image=ImageOps.exif_transpose(source).convert('RGB');image.thumbnail((1280,1280))
         output=io.BytesIO();image.save(output,format='JPEG',quality=85)
@@ -828,19 +829,23 @@ def download_media(jobs):
     for name in {s.get('media') for j in jobs for s in j['scenes'] if isinstance(s.get('media'),str)}:
         media=lib[name];target=(p.ROOT/media['path']).resolve()
         if not target.is_relative_to(p.ROOT.resolve()):raise ValueError('Unsafe media path')
-        if target.exists():continue
+        if target.exists() and media.get('license')!='Pixabay Content License':continue
         # Only editorially approved download URLs, never model-generated network targets.
         url=media.get('url','')
-        if urllib.parse.urlparse(url).hostname!='upload.wikimedia.org' or not media.get('relevance_verified'):raise RuntimeError('Reviewed directly relevant media required: '+name)
+        if not relevant_media.allowed_image(media) or not media.get('relevance_verified'):raise RuntimeError('Reviewed directly relevant media required: '+name)
+        if target.exists():
+            with target.open('rb') as cached:relevant_media.verify_image_bytes(media,cached.read(80_000_001))
+            continue
         target.parent.mkdir(parents=True,exist_ok=True)
         request=urllib.request.Request(url,headers={'User-Agent':'JinnyShorts/1.0 (https://github.com/jinny84848484-beep/jinny)'})
         try:
-            with urllib.request.urlopen(request,timeout=60) as r:raw=r.read(80_000_001)
+            with relevant_media.photo_response(request,media) as r:raw=r.read(80_000_001)
         except urllib.error.HTTPError as exc:
             raise MediaDownloadError('Media download HTTP '+str(exc.code)) from None
         except (urllib.error.URLError,TimeoutError):
             raise MediaDownloadError('Media download network failure') from None
         if len(raw)>80_000_000:raise RuntimeError('Media size limit')
+        relevant_media.verify_image_bytes(media,raw)
         target.write_bytes(raw)
 
 # Owner retired this channel's news publishing on 2026-11-13.
@@ -1212,11 +1217,15 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
             if 'research' in record.get('checkpoints',{}):
                 (research,evidence),sha=stage_checkpoint(ledger,sha,day,'research')
             else:
-                collection=p.collect();trends=p.read(collection['path'])
-                prompt='Today is '+p.now().isoformat()+'.'+date_context+' Research two different recent Korean issues, for Ojirap Korean commentary only, using YouTube, public Instagram and Google Trends signals plus official/original reporting. Compare YouTube and Instagram signals separately with dated specific URLs; do not invent view counts, growth rates or trending rankings. If a platform signal is inaccessible or unverified, say so and prioritize verified news importance over unsupported popularity. Social posts identify interest, not factual proof or reuse permission. Public TikTok/Reels may identify a trend but are not proof or permission to reuse video. Do not research or prepare retired English-channel adaptations. Verify facts against at least two independent sources per story. Exclude recent topics: '+json.dumps(sorted(recent))+owner_directive.research_clause(directive)+'\nTrend candidates:\n'+json.dumps(trends,ensure_ascii=False)
+                collection=p.collect(allow_empty=True);trends=p.read(collection['path'])
+                prompt='Today is '+p.now().isoformat()+'.'+date_context+' Research two different recent Korean issues, for Ojirap Korean commentary only, using independent discovery routes: official agency or local-government notices, public open-source repository releases, search engines, recent original reporting and, when accessible, YouTube, public Instagram or Google Trends signals. If the collected feeds are empty or inaccessible, use web search on the other routes rather than stopping or inventing leads. Compare YouTube and Instagram signals separately with dated specific URLs; do not invent view counts, growth rates or trending rankings. If a platform signal is inaccessible or unverified, say so and prioritize verified news importance over unsupported popularity. Social posts identify interest, not factual proof or reuse permission. Public TikTok/Reels may identify a trend but are not proof or permission to reuse video. Do not research or prepare retired English-channel adaptations. Verify facts against at least two independent sources per story. Exclude recent topics: '+json.dumps(sorted(recent))+owner_directive.research_clause(directive)+'\nTrend candidates:\n'+json.dumps(trends,ensure_ascii=False)
                 if owner_viewpoint.hosted():
                     prompt+=('\nPlan only these exact public subject identifiers: '+json.dumps(sorted(approved))+
                              '. Return exactly these two topic_key values without renaming. If facts cannot be verified, do not substitute another subject.')
+                    stock_counts={key:len(relevant_media.curated_pixabay(key,'ojirap')) for key in sorted(approved)}
+                    if any(stock_counts.values()):
+                        prompt+='\nOperator-verified related stock candidate counts: '+json.dumps(stock_counts)
+
                 rules=research_instructions(photo_only=True)
                 (research,evidence),sha=stage_checkpoint(ledger,sha,day,'research',request={'prompt':prompt,'instructions':rules},submit=lambda:openai(prompt,True,5000,instructions=rules,stage='research'))
             research_state={'sha':sha}
@@ -1332,11 +1341,12 @@ Before choosing each story, open and check actual Wikimedia Commons file pages f
 photos with public domain, CC0 or CC BY status; a search snippet, a news screenshot, or a generic photo is not
 evidence. Use the same concrete, indexable English subject phrases in visual_queries. One phrase can target
 a related object or process if its footage can be visibly labeled as illustration without misleading viewers.
-If you cannot verify sufficient photo candidates, replace the story during this same search, rather than
-sending an unusable story to drafting. In each story put the two opened Commons file pages in
-visual_file_pages, an array of two objects with url (HTTPS, no tracking or fragment) and relationship
-('exact_subject' only when the photo depicts the very subject of the story; otherwise 'illustrative').
-Never put media URLs in factual sources. Keep all other story fields unchanged. These files are only candidates.
+Try direct and related subjects. If you cannot verify sufficient photo candidates, replace the story during this same search only when a different subject is permitted. If the application explicitly lists curated stock
+for that exact topic, the specified number may count as related photo candidates without citing stock URLs.
+For a full opened Commons pair, include visual_file_pages, an array of two objects with url (HTTPS,
+no tracking or fragment) and relationship ('exact_subject' only for the very subject; otherwise 'illustrative').
+If there is no opened Commons pair but approved curated stock completes the two candidates, omit visual_file_pages
+rather than inventing links. Never put media URLs in factual sources. Keep all other story fields unchanged.
 The later independent factual and visual checks remain mandatory.
 """
 
