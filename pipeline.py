@@ -120,7 +120,7 @@ def news_candidates():
         except Exception as exc:errors.append({'publisher':publisher,'error':type(exc).__name__})
     return leads,errors
 
-def collect():
+def collect(*, allow_empty=False):
     results=[]; errors=[]
     for geo in ("KR",):
         url="https://trends.google.com/trending/rss?geo="+geo
@@ -143,7 +143,7 @@ def collect():
     data={"collected_at":now().isoformat(),"topics":results,"news_article_candidates":leads,"errors":errors,"notice":"Discovery signals and RSS headlines only; each news claim must be verified against original sources before scripting. Article candidates are not verified evidence."}
     out=ROOT/"runs"/now().date().isoformat()/"research"/"google-trends.json"
     write(out,data); write(STATE/"collection-status.json",{"at":data["collected_at"],"count":len(results),"errors":errors,"path":str(out)})
-    if not results and not leads: raise RuntimeError("No trends or news leads fetched; do not fabricate replacement news.")
+    if not results and not leads and not allow_empty: raise RuntimeError("No trends or news leads fetched; do not fabricate replacement news.")
     return {"path":str(out),"topic_count":len(results),"errors":errors}
 
 def validate(d):

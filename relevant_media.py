@@ -3,7 +3,7 @@
 Metadata establishes license provenance, not visual relevance. The editorial
 vision review must approve the pictured subject before the renderer can use it.
 """
-import hashlib,html,json,re,urllib.error,urllib.parse,urllib.request
+import hashlib,html,json,os,re,urllib.error,urllib.parse,urllib.request
 import pipeline as p
 
 def clean(value):return html.unescape(re.sub('<[^>]+>','',value or '')).strip()
@@ -97,6 +97,94 @@ class InsufficientCandidates(RuntimeError):
     """Search completed but could not supply two licensed candidates."""
 
 
+PIXABAY_LICENSE = 'https://pixabay.com/service/license-summary/'
+PHOTO_ROUTES = (
+    urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError,
+)
+
+
+def https_path(url, hosts):
+    if not isinstance(url, str):return ''
+    parsed=urllib.parse.urlsplit(url)
+    if (parsed.scheme=='https' and parsed.netloc.lower() in hosts
+            and not parsed.query and not parsed.fragment):
+        return parsed.path
+    return ''
+
+
+def pixabay_item(media):
+    source=https_path(media.get('source'), {'pixabay.com','www.pixabay.com'})
+    cdn=https_path(media.get('url'), {'cdn.pixabay.com'})
+    match=re.fullmatch(r'/photos/[a-z0-9-]+-([1-9][0-9]*)/?',source)
+    if (not match or not re.fullmatch(r'/photo/(?:[0-9]+/){5}[A-Za-z0-9_-]+\.jpg',cdn)
+            or not re.search(r'[-_]'+match.group(1)+r'(?:_[0-9]+)?\.jpg$',cdn)
+            or not re.fullmatch(r'[0-9a-f]{64}',str(media.get('sha256','')))
+            or not isinstance(media.get('credit'),str) or not media['credit'].strip()
+            or len(media['credit'])>150 or any(ord(c)<32 for c in media['credit'])):
+        return None
+    return match.group(1)
+
+
+def allowed_image(media):
+    parsed=urllib.parse.urlparse(media.get('url',''))
+    if parsed.scheme=='https' and parsed.netloc=='upload.wikimedia.org':
+        return True  # legacy Commons records retain their license/identity checks
+    return (media.get('channel')=='ojirap' and media.get('media_type')=='image'
+            and media.get('license')=='Pixabay Content License'
+            and media.get('license_url')==PIXABAY_LICENSE
+            and media.get('illustrative_only') is True
+            and media.get('notice')=='자료화면 · 실제 현장 아님'
+            and pixabay_item(media) is not None)
+
+
+class NoPhotoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError('Curated photo redirected; refresh rights verification')
+
+
+def photo_response(request, media):
+    if media.get('license')=='Pixabay Content License':
+        return urllib.request.build_opener(NoPhotoRedirect).open(request,timeout=25)
+    return urllib.request.urlopen(request,timeout=60)
+
+
+def verify_image_bytes(media, raw):
+    if media.get('license')=='Pixabay Content License' and (
+            hashlib.sha256(raw).hexdigest()!=media.get('sha256')):
+        raise ValueError('Curated photo bytes no longer match verified image')
+
+
+def curated_pixabay(topic, channel):
+    """Explicit operator-reviewed public photo metadata; never scrape or treat SNS as licensed."""
+    if channel!='ojirap':return {}
+    raw=os.environ.get('OJIRAP_CURATED_STOCK_JSON','')
+    if not raw or len(raw)>12_000:return {}
+    try: entries=json.loads(raw)
+    except ValueError:return {}
+    if not isinstance(entries,list):return {}
+    found={}
+    for row in entries[:12]:
+        if not isinstance(row,dict) or row.get('topic_key')!=topic or row.get('rights_reviewed') is not True:
+            continue
+        try: photo_id=pixabay_item(row)
+        except ValueError:continue
+        if not photo_id:continue
+        key='pixabay-'+photo_id+'-'+hashlib.sha256((topic+'|'+channel).encode()).hexdigest()[:8]
+        found[key]=contextual({
+            **{k:row[k] for k in ('source','url','credit','sha256')},
+            'path':'assets/'+key+'.jpg','media_type':'image','topic_key':topic,'channel':channel,
+            'license':'Pixabay Content License','license_url':PIXABAY_LICENSE,
+            'description':'Operator-verified related real photo; never exact-event footage.',
+            'capture_date':'','relevance_verified':False,'checked_at':p.now().isoformat(),
+        })
+    return found
+
+
+def try_photo_route(route, *args):
+    try:return route(*args)
+    except PHOTO_ROUTES:return {}
+
+
 def candidates(jobs, *, diversify=False):
     result={}
     for job in jobs:
@@ -122,7 +210,7 @@ def candidates(jobs, *, diversify=False):
                 # relevant alternative, not just the first query's near-duplicates.
                 topic,channel=job['topic_key'],job['channel']
                 ordered=list(dict.fromkeys(queries))
-                groups=[list(search(q,topic,channel).items()) for q in ordered]
+                groups=[list(try_photo_route(search,q,topic,channel).items()) for q in ordered]
                 if len(ordered)==2 and channel=='ojirap':
                     direct_keys={key for key,_ in groups[0]}
                     alternate=[(key,contextual(value)) for key,value in groups[1]
@@ -132,7 +220,7 @@ def candidates(jobs, *, diversify=False):
                     if len(direct_keys)+len(alternate)<4 and len(alternate)<2:
                         seen=direct_keys|{key for key,_ in alternate}
                         alternate.extend((key,contextual(value)) for key,value in
-                                         search_related_category(ordered[1],topic,channel).items()
+                                         try_photo_route(search_related_category,ordered[1],topic,channel).items()
                                          if key not in seen)
                     groups[1]=alternate
                 for row in range(max(map(len,groups),default=0)):
@@ -142,14 +230,18 @@ def candidates(jobs, *, diversify=False):
                 if len(current)<4:
                     for query in query_variants(queries):
                         if query in queries:continue
-                        for key,value in search(query,job['topic_key'],job['channel']).items():
+                        for key,value in try_photo_route(search,query,job['topic_key'],job['channel']).items():
                             current.setdefault(key,contextual(value) if job['channel']=='ojirap' and
                                                len(queries)==2 and query==COMMONS_TAIL.sub('',queries[1]).strip() else value)
                         if len(current)>=4:break
             else:
                 for query in query_variants(queries):
-                    for key,value in search(query,job['topic_key'],job['channel']).items():
+                    for key,value in try_photo_route(search,query,job['topic_key'],job['channel']).items():
                         current.setdefault(key,value)
+                    if len(current)>=4:break
+            if diversify and len(current)<4:
+                for key,value in curated_pixabay(job['topic_key'],job['channel']).items():
+                    current.setdefault(key,value)
                     if len(current)>=4:break
         if len(current)<2:raise InsufficientCandidates('Not enough relevant licensed photo candidates; batch held')
         result.update(dict(list(current.items())[:4]))

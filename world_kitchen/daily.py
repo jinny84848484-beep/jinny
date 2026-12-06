@@ -44,7 +44,10 @@ ORIGIN_REPLAN_CODES = frozenset({'ATTRIBUTION_UNSUPPORTED', 'ORIGIN_UNSUPPORTED'
 RECIPE_REPLAN_CODES = frozenset({'SOURCE_MISMATCH_DISH_NAME', 'SOURCE_MISMATCH_INGREDIENT',
                                  'AMOUNT_MISMATCH', 'MEASUREMENT_MISMATCH',
                                  'MISSING_SOURCE_INGREDIENT', 'MISSING_REQUIRED_FINAL_HEATING',
-                                 'UNSUPPORTED_FINISH_STATE'})
+                                 'UNSUPPORTED_FINISH_STATE', 'SOURCE_INACCESSIBLE',
+                                 'PRIMARY_SOURCE_UNAVAILABLE', 'SOURCE_NOT_INDEPENDENT'})
+LOCAL_REPLAN_REASONS = frozenset({'guard: kitchen_heating_source', 'guard: kitchen_heating_sequence',
+                                  'guard: kitchen_stovetop_source', 'two https recipe sources required'})
 EARLIEST_PRODUCTION_HOUR = 9  # Applies to same-day dispatch only.
 PRIOR_DAY_CRONS = {'7 3 * * *': (12, 7), '7 7 * * *': (16, 7),
                    '7 10 * * *': (19, 7), '7 12 * * *': (21, 7)}
@@ -122,33 +125,50 @@ def prepare(day, ledger, rejected, folder, tracking):
         if first <= prior < day and isinstance(record, dict):
             recent.extend(dish for dish in rejected_dishes(record) if dish not in recent)
     recent.extend(dish for dish in rejected if dish not in recent)
-    plan = parse_json(openai_text('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
-                                  + ('\nTreat translated names and spelling variants as the same dish.' if recent else ''),
-                                  PLAN_PROMPT, search=True))
-    tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
+    initial_request = ('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
+                       + ('\nTreat translated names and spelling variants as the same dish.' if recent else ''))
+    raw_plan = openai_text(initial_request, PLAN_PROMPT, search=True)
     replan = False
     rejected_heat_url = None
     rejected_recipe_urls = set()
     replacement_source_guard = 'kitchen_recipe_source'
     try:
+        plan = parse_json(raw_plan)
+    except Hold:
+        # One bounded replacement after a completed but unusable model result.
+        # Provider billing/auth/transport failures must not enter this branch.
+        plan = parse_json(openai_text(initial_request + '\nThe first route returned no usable recipe. '
+                                       'Use a different source class and ordinary cooking method.',
+                                       REPLAN_PROMPT, search=True))
+        tracking['dish'] = plan.get('dish')
+        episode, review = checked(plan, recent, day, folder, 'revised')
+        if failed(review):
+            raise Hold('independent review failed on replacement recipe')
+        return episode
+    tracking['dish'] = plan.get('dish')
+    try:
         episode, review = checked(plan, recent, day, folder, 'first')
     except Hold as initial_guard:
-        if str(initial_guard) in {'guard: kitchen_amount', 'guard: kitchen_microwave_time',
-                                  'guard: kitchen_heating_source', 'guard: kitchen_heating_sequence'}:
+        reason = str(initial_guard)
+        if reason in LOCAL_REPLAN_REASONS | {'guard: kitchen_amount','guard: kitchen_microwave_time'}:
             dish = plan.get('dish')
             if isinstance(dish, str) and dish.strip() and dish not in rejected:
                 rejected.append(dish)
             if isinstance(dish, str) and dish.strip() and dish not in recent:
                 recent.append(dish)
-        if str(initial_guard) in {'guard: kitchen_heating_source', 'guard: kitchen_heating_sequence'}:
+        if reason in LOCAL_REPLAN_REASONS:
             replan = True
             heat = plan.get('heating')
             if isinstance(heat, dict) and isinstance(heat.get('source'), str):
                 rejected_heat_url = heat['source']
-        # Use the same single repair slot for a local rejection or for
-        # independent review failure; never bypass the guard on the result.
+            # Exclude all recipes on explicit source failure. Preserve the
+            # legacy heating guard's established primary-URL logic.
+            if reason in {'guard: kitchen_stovetop_source','two https recipe sources required'}:
+                urls = plan.get('sources')
+                if isinstance(urls,list):
+                    rejected_recipe_urls = {u for u in urls if isinstance(u,str)}
         review = {'status': 'FAIL', 'issues': [{
-            'code': 'LOCAL_RECIPE_GUARD', 'explanation': str(initial_guard)[:200]}]}
+            'code': 'LOCAL_RECIPE_GUARD', 'explanation': reason[:200]}]}
     if failed(review):
         issues = [i for i in review.get('issues', []) if isinstance(i, dict)]
         codes = {i.get('code') for i in issues if isinstance(i.get('code'), str)}
@@ -205,7 +225,9 @@ def render_reviewed(episode, folder):
                                   os.environ.get('KITCHEN_TTS_MODEL', 'eleven_multilingual_v2'),
                                   [scene['narration'] for scene in episode['scenes']])
     for i, scene in enumerate(episode['scenes'][:-1]):
-        openai_image(scene['image_prompt'] + '. Photorealistic, appetizing, natural light, Korean home kitchen, '
+        openai_image(scene['image_prompt'] + '. Illustration only, not actual filming or proof of cooking safety. '
+                     'Reviewed dish: ' + episode['dish'] + '. Depict only the stated ingredient, cookware and state; '
+                     'no new garnish or recipe step. Photorealistic, appetizing, natural light, Korean home kitchen, '
                      'no text, no logos, no brand packaging, no human faces.', scene['image'])
     with reserved_speech(debit_day):
         narrate(episode, folder)
