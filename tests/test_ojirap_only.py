@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import cloud_runner as c
+from upload_content_fixtures import content_for_mock_render
 import media_renderer
 import additional_runtime as ar
 from test_guards import batch
@@ -43,8 +44,10 @@ class OjirapOnly(unittest.TestCase):
         self.assertTrue(ledger['days'][DAY]['retry_hold'])
 
     def test_two_ojirap_jobs_publish_without_english_render(self):
+        self.enterContext(patch.object(c.upload_content_guard,'make_evidence',side_effect=content_for_mock_render))
         self.enterContext(patch.object(c.owner_viewpoint,'exact',return_value=True))
         jobs=active();media={}
+        jobs[1]['title'] += ' 별개 소재'
         for j in jobs:
             for i,scene in enumerate(j['scenes']):
                 key=j['id']+str(i);scene['media']=key
@@ -57,6 +60,7 @@ class OjirapOnly(unittest.TestCase):
         self.assertEqual([j['channel'] for j in ledger['publications']],['ojirap','ojirap'])
 
     def test_graphics_only_is_logged_and_not_rendered_or_uploaded(self):
+        self.enterContext(patch.object(c.upload_content_guard,'make_evidence',side_effect=content_for_mock_render))
         self.enterContext(patch.object(c.owner_viewpoint,'exact',return_value=True))
         for blocked in (1, 2):
             with self.subTest(blocked=blocked):

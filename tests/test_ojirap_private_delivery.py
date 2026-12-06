@@ -35,13 +35,12 @@ class HostedPrivacy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
             c.p.write(root/'directives'/'ojirap'/'viewpoints'/(DAY+'.json'),PACKET)
-            conf={'OJIRAP_HOSTED_PRIVATE':'1','OJIRAP_VIEWPOINT_PACKET':'','PUBLIC_UPLOADS_ENABLED':'true','GITHUB_EVENT_NAME':'workflow_dispatch'}
+            conf={'OJIRAP_HOSTED_PRIVATE':'1','OJIRAP_VIEWPOINT_PACKET':'','PUBLIC_UPLOADS_ENABLED':'true','GITHUB_EVENT_NAME':'workflow_dispatch','OJIRAP_MISSING_VIEWPOINT_MODE':'hold'}
             with patch.dict(os.environ,conf),patch.object(c.p,'ROOT',root),patch.object(c.p,'now',return_value=NOW), \
                  patch.object(c,'journal_get',return_value=({'days':{},'publications':[]},None)),patch.object(c,'ojirap_upcoming_room',return_value=True), \
                  patch.object(c,'openai') as ai,patch.object(c,'preflight') as pre:
                 self.assertEqual(opinions.read(DAY),{})
-                with self.assertRaisesRegex(opinions.ViewpointPending,'private_date_scoped_opinions_missing'):
-                    c.produce(schedule_tomorrow=True)
+                self.assertEqual(c.produce(schedule_tomorrow=True),'owner_viewpoint_pending')
                 ai.assert_not_called();pre.assert_not_called()
 
     def test_reviewed_jobs_and_prompt_data_never_enter_real_serialized_public_write(self):
@@ -74,4 +73,6 @@ class HostedPrivacy(unittest.TestCase):
         workflow=(Path(__file__).resolve().parents[1]/'.github'/'workflows'/'shorts.yml').read_text()
         self.assertIn("secrets.OJIRAP_VIEWPOINT_PACKET",workflow)
         self.assertIn('OJIRAP_HOSTED_PRIVATE=1 python cloud_runner.py "$RUN_MODE" >"$private_log" 2>&1',workflow)
-        self.assertNotIn('actions/upload-artifact@',workflow)
+        self.assertEqual(workflow.count('actions/upload-artifact@'),1)
+        paths=[line.strip() for line in workflow.splitlines() if line.strip().startswith('path:')]
+        self.assertEqual(paths,['path: ${{ runner.temp }}/ojirap-unapproved-preview.enc.json'])

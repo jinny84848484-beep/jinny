@@ -12,18 +12,19 @@ import additional_batch as a
 import additional_expiry as expiry
 import cloud_runner as c
 import ledger_health as h
-from test_additional_expiry import B, LEDGER
+from ledger_test_fixtures import B, load_pre_prune_ledger
 
 
 def terminal_fixture():
+    source = load_pre_prune_ledger()
     ledger = expiry.resolve_external_upload(
-        LEDGER, B, today='2026-11-10',
-        expected_record_hash=a.digest(LEDGER['additional_batches'][B]),
+        source, B, today='2026-11-10',
+        expected_record_hash=a.digest(source['additional_batches'][B]),
         video_id='fixture0001', channel='ojirap', channel_id='fixture-channel')
     ledger['additional_batches']['completed-fixture'] = {'status': 'complete'}
     expired = expiry.expire_stale_batch(
-        LEDGER, B, today='2026-11-10',
-        expected_record_hash=a.digest(LEDGER['additional_batches'][B]))
+        source, B, today='2026-11-10',
+        expected_record_hash=a.digest(source['additional_batches'][B]))
     ledger['additional_batches']['expired-fixture'] = expired['additional_batches'][B]
     return ledger
 
@@ -40,7 +41,7 @@ class LedgerHealth(unittest.TestCase):
         guard.assert_called_once_with(ledger)
 
     def test_unresolved_fixture_reports_operational_not_unit_failure(self):
-        report = h.inspect_ledger(copy.deepcopy(LEDGER), c.assert_no_unresolved_additional)
+        report = h.inspect_ledger(load_pre_prune_ledger(), c.assert_no_unresolved_additional)
         self.assertEqual(report['status'], 'unresolved')
         self.assertEqual(report['message'], '운영 ledger에 미해결 배치 있음')
         self.assertEqual(report['unresolved_count'], 1)
@@ -63,7 +64,7 @@ class LedgerHealth(unittest.TestCase):
         self.assertFalse(report['guard_passed'])
 
     def test_input_and_history_are_unchanged(self):
-        for ledger in (copy.deepcopy(LEDGER), terminal_fixture()):
+        for ledger in (load_pre_prune_ledger(), terminal_fixture()):
             before = copy.deepcopy(ledger)
             h.inspect_ledger(ledger, c.assert_no_unresolved_additional)
             self.assertEqual(ledger, before)
@@ -98,7 +99,7 @@ class LedgerHealth(unittest.TestCase):
                 effect.assert_not_called()
 
     def test_explicit_unresolved_file_has_distinct_exit_code(self):
-        code, report = self.run_file(json.dumps(LEDGER).encode(), guard=c.assert_no_unresolved_additional)
+        code, report = self.run_file(json.dumps(load_pre_prune_ledger()).encode(), guard=c.assert_no_unresolved_additional)
         self.assertEqual(code, 1)
         self.assertEqual(report['message'], h.UNRESOLVED)
 

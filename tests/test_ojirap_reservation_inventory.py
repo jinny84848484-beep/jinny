@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import cloud_runner as c
 import ojirap_reservation_inventory as inventory
+from upload_content_fixtures import content_for_mock_render
 
 CHANNEL = 'expected-channel'
 A, B, C = 'manualA0001', 'manualB0002', 'midnightxyz'
@@ -76,7 +77,7 @@ class ReservationInventory(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         at=dt.datetime.fromisoformat("2026-12-05T21:00:00+09:00")
-        job=dict(id=DAY+"-ojirap-1",channel="ojirap",channel_id=CHANNEL,
+        job=dict(id=DAY+"-ojirap-1",channel="ojirap",channel_id="UC"+"F"*22,
                  topic_key="first",title="Fixture",scenes=[{"media":"frame"}])
         record=dict(scheduled_for=UTC_SLOT,jobs=[job],media={})
         ledger=dict(days={DAY:record},publications=[])
@@ -101,6 +102,7 @@ class ReservationInventory(unittest.TestCase):
             setmock(c,"youtube_token",return_value="fixture")
             setmock(c,"verify_channel",return_value=CHANNEL)
             render=setmock(c.media_renderer,"render")
+            setmock(c.upload_content_guard,"make_evidence",side_effect=content_for_mock_render)
             scan=setmock(inventory,"scan",side_effect=[set(),set(),{A,B}])
             upload=setmock(c,"upload")
             c.publish_reviewed(ledger,"sha",DAY,publish_at=D)

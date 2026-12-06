@@ -1,22 +1,26 @@
 name: World Kitchen daily
-# Reserve tomorrow’s 19:00 KST episode the prior afternoon/evening. Manual production is same-day.
+# Reserve tomorrow’s 19:00 KST episode the prior midday/evening. Manual production is same-day.
 # Code: world_kitchen/daily.py (order), episode.py (content), providers.py (OpenAI/ElevenLabs/YouTube), ledger.py.
 # Needs secrets OPENAI_API_KEY, ELEVENLABS_API_KEY, YOUTUBE_KITCHEN_OAUTH and variable KITCHEN_VOICE_ID.
 # A failed run = CEO alarm (account/credits). A held day = warning (content), retried once by a later run.
 on:
   schedule:
-    - cron: '7 4 * * *'   # 13:07 KST, day before release
+    - cron: '7 3 * * *'   # 12:07 KST, day before release
     - cron: '7 7 * * *'   # 16:07 KST backup
     - cron: '7 10 * * *'  # 19:07 KST backup
     - cron: '7 12 * * *'  # 21:07 KST last backup
   workflow_dispatch:
     inputs:
       mode:
-        description: 'production schedules the daily episode; private_test uploads a labeled QA video without scheduling'
+        description: 'production is same-day; recover_release_slot reserves a dated next-day slot; private_test only uploads a QA fixture'
         required: true
         type: choice
         default: production
-        options: [production, private_test]
+        options: [production, recover_release_slot, private_test]
+      target_release_date:
+        description: 'recover_release_slot only: explicit next KST date (YYYY-MM-DD)'
+        required: false
+        type: string
 permissions:
   contents: write
   actions: read # Obtain the original scheduled run creation timestamp.
@@ -38,10 +42,13 @@ jobs:
           sudo apt-get install -y ffmpeg fonts-noto-cjk
           python -m pip install -r requirements.txt
       - name: Test World Kitchen guards (offline)
-        run: python -m unittest tests.test_world_kitchen tests.test_world_kitchen_daily
+        env:
+          SHORTS_STATE_DIR: ${{ runner.temp }}/world-kitchen-test-state
+        run: python -m unittest tests.test_world_kitchen tests.test_world_kitchen_daily tests.test_narration_budget
       - name: Produce and deliver World Kitchen
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SHORTS_DAILY_TTS_CREDITS: ${{ vars.SHORTS_DAILY_TTS_CREDITS || '1800' }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           YOUTUBE_KITCHEN_OAUTH: ${{ secrets.YOUTUBE_KITCHEN_OAUTH }}
           KITCHEN_VOICE_ID: ${{ vars.KITCHEN_VOICE_ID }}
@@ -49,9 +56,15 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           OPENAI_MODEL: gpt-5.4
           KITCHEN_MODE: ${{ github.event_name == 'schedule' && 'schedule_tomorrow' || github.event.inputs.mode || 'production' }}
+          TARGET_RELEASE_DATE: ${{ inputs.target_release_date }}
           KITCHEN_SCHEDULE: ${{ github.event.schedule }}
         run: |
+          if [ -n "$TARGET_RELEASE_DATE" ] && [ "$KITCHEN_MODE" != "recover_release_slot" ]; then
+            echo "::error title=World Kitchen::Use recover_release_slot with a target release date."
+            exit 1
+          fi
           case "$KITCHEN_MODE" in
+            recover_release_slot) python -m world_kitchen.daily --recover-release-slot ;;
             schedule_tomorrow) python -m world_kitchen.daily --schedule-tomorrow ;;
             production) python -m world_kitchen.daily ;;
             private_test) python -m world_kitchen.daily --private-test ;;
