@@ -1222,6 +1222,10 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
                 if owner_viewpoint.hosted():
                     prompt+=('\nPlan only these exact public subject identifiers: '+json.dumps(sorted(approved))+
                              '. Return exactly these two topic_key values without renaming. If facts cannot be verified, do not substitute another subject.')
+                    stock_counts={key:len(relevant_media.curated_pixabay(key,'ojirap')) for key in sorted(approved)}
+                    if any(stock_counts.values()):
+                        prompt+='\nOperator-verified related stock candidate counts: '+json.dumps(stock_counts)
+
                 rules=research_instructions(photo_only=True)
                 (research,evidence),sha=stage_checkpoint(ledger,sha,day,'research',request={'prompt':prompt,'instructions':rules},submit=lambda:openai(prompt,True,5000,instructions=rules,stage='research'))
             research_state={'sha':sha}
@@ -1337,11 +1341,13 @@ Before choosing each story, open and check actual Wikimedia Commons file pages f
 photos with public domain, CC0 or CC BY status; a search snippet, a news screenshot, or a generic photo is not
 evidence. Use the same concrete, indexable English subject phrases in visual_queries. One phrase can target
 a related object or process if its footage can be visibly labeled as illustration without misleading viewers.
-If you cannot verify sufficient photo candidates, replace the story during this same search, rather than
-sending an unusable story to drafting. In each story put the two opened Commons file pages in
-visual_file_pages, an array of two objects with url (HTTPS, no tracking or fragment) and relationship
-('exact_subject' only when the photo depicts the very subject of the story; otherwise 'illustrative').
-Never put media URLs in factual sources. Keep all other story fields unchanged. These files are only candidates.
+Try direct and related subjects. If you cannot verify sufficient photo candidates, replace the story during this
+same search only when a different subject is permitted. If the application explicitly lists curated stock
+for that exact topic, the specified number may count as related photo candidates without citing stock URLs.
+For a full opened Commons pair, include visual_file_pages, an array of two objects with url (HTTPS,
+no tracking or fragment) and relationship ('exact_subject' only for the very subject; otherwise 'illustrative').
+If there is no opened Commons pair but approved curated stock completes the two candidates, omit visual_file_pages
+rather than inventing links. Never put media URLs in factual sources. Keep all other story fields unchanged.
 The later independent factual and visual checks remain mandatory.
 """
 
