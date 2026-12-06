@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from .pipeline import TEMPLATE
 from openai_billing_guard import billing_block_reason
+from narration_budget import NarrationDeferred, assert_submission_day, quota_response
 
 ALARM = 'CEO ALARM (World Kitchen connection/credits): '
 
@@ -49,6 +50,10 @@ def http(url, data=None, headers=None, method=None, timeout=180):
             if exc.code in (401, 403):
                 raise RuntimeError(ALARM + f'{host} HTTP {exc.code} (authentication or permission)') from None
             raise RuntimeError(f'{host} HTTP {exc.code}') from None
+        if host == 'api.elevenlabs.io':
+            if quota_response(exc.code, raw_error):
+                raise NarrationDeferred('provider_quota') from None
+            raise RuntimeError(ALARM + f'{host} HTTP {exc.code}; check key, voice, or connection') from None
         detail = raw_error.decode(errors='replace')[:300]
         if exc.code in (401, 403) or 'insufficient_quota' in detail or 'quota_exceeded' in detail:
             raise RuntimeError(ALARM + 'HTTP ' + str(exc.code) + ' from ' + urllib.parse.urlparse(url).hostname
@@ -88,6 +93,7 @@ def openai_image(prompt, path):
 
 def tts(text, path):
     voice = urllib.parse.quote(os.environ['KITCHEN_VOICE_ID'], safe='')
+    assert_submission_day()
     audio = http('https://api.elevenlabs.io/v1/text-to-speech/' + voice + '?output_format=mp3_44100_128',
                  {'text': text, 'model_id': os.environ.get('KITCHEN_TTS_MODEL', 'eleven_multilingual_v2'),
                   'language_code': 'ko', 'voice_settings': {'stability': 0.5, 'similarity_boost': 0.75}},

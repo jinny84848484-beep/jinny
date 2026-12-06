@@ -1,0 +1,32 @@
+{
+  "days": {},
+  "publications": [
+    {
+      "job_id": "prior-job",
+      "video_id": "fixture001A",
+      "channel": "ojirap",
+      "topic_key": "prior-event"
+    }
+  ],
+  "additional_batches": {
+    "2026-11-07-extra-01": {
+      "status": "review_completed",
+      "production_date": "2026-11-07",
+      "job_id": "2026-11-07-fixture-extra",
+      "event_keys": [
+        "fixture-extra-event"
+      ],
+      "checkpoints": {
+        "review": {
+          "status": "completed"
+        }
+      }
+    }
+  },
+  "additional_sessions": {
+    "fixture-run": {
+      "batch_id": "2026-11-07-extra-01",
+      "status": "waiting"
+    }
+  }
+}

@@ -10,7 +10,6 @@ import research_manifest_recovery as r
 
 class PinnedResearchRecovery(unittest.TestCase):
     def setUp(self):
-        self.ledger = json.loads((c.p.ROOT/'state/ledger.json').read_text())
         # Tests must remain valid after the real journal advances.
         self.record = {
             'checkpoints': {
@@ -18,7 +17,6 @@ class PinnedResearchRecovery(unittest.TestCase):
                 'research_repair': {'status':'completed','request_hash':'9cdbfe018586e21b70a2cbdaea68e45cd05641c827740c517152229a06534420','attempts':1,'at':'2026-11-14T11:08:33.854205+09:00','usable':True,'sha256':'0a9eeced7e7842c8a93b9fa4c04322d2e2fb96c01a4bb368028b7ed658b9e951','completed_at':'2026-11-14T11:09:07.014159+09:00'}},
             'status':'research_validation_failed','active_stage':'research_repair','retry_hold':True,
             'research_failures':[{'reason':'research_manifest_news_source','stage':'research_manifest','repair_attempted':True,'at':'2026-11-14T11:09:08.231260+09:00'}]}
-        self.ledger['days'][r.DAY] = copy.deepcopy(self.record)
 
     def test_bundle_is_valid_but_does_not_certify_editorial_review(self):
         self.assertEqual(c.fingerprint(self.record), r.RECORD_HASH)

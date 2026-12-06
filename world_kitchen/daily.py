@@ -17,19 +17,22 @@ Run: python -m world_kitchen.daily
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
 import sys
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .episode import Hold, PLAN_PROMPT, REPLAN_PROMPT, REVIEW_PROMPT, REVISE_PROMPT, build_episode, make_logo, narrate, parse_json, publish_time, verify_source_heat
 from .ledger import code_for, gh_headers, read_ledger, recent_dishes, write_ledger
-from .pipeline import render
+from .pipeline import TEMPLATE, render
+from narration_budget import NarrationDeferred, configured_cap, included_balance, reserved_speech, reserve_hosted
+from prior_day_recovery import ReleaseSlotUnavailable, manual_release_date
+import upload_content_guard
+
 from .providers import ALARM, OpenAIQuotaDenied, find_existing, http, openai_image, openai_text, upload, verify_private_test, verify_reservation, youtube_token
 
 KST = ZoneInfo('Asia/Seoul')
@@ -43,11 +46,10 @@ RECIPE_REPLAN_CODES = frozenset({'SOURCE_MISMATCH_DISH_NAME', 'SOURCE_MISMATCH_I
                                  'MISSING_SOURCE_INGREDIENT', 'MISSING_REQUIRED_FINAL_HEATING',
                                  'UNSUPPORTED_FINISH_STATE'})
 EARLIEST_PRODUCTION_HOUR = 9  # Applies to same-day dispatch only.
-PRIOR_DAY_CRONS = {'7 4 * * *': (13, 7), '7 7 * * *': (16, 7),
+PRIOR_DAY_CRONS = {'7 3 * * *': (12, 7), '7 7 * * *': (16, 7),
                    '7 10 * * *': (19, 7), '7 12 * * *': (21, 7)}
 # Leave the maximum workflow runtime (40 min) plus a buffer before midnight.
 PRIOR_DAY_LAST_START = (23, 10)
-MIN_TTS_CREDITS = 1200
 DONE = {'scheduled', 'found_existing'}
 QUOTA_BLOCK = 'blocked_provider_quota'
 QUOTA_BLOCK_MESSAGE = ALARM + 'OpenAI reported insufficient_quota; automatic replay blocked'
@@ -59,11 +61,16 @@ def preflight():
     missing = [k for k in REQUIRED_ENV if not os.environ.get(k)]
     if missing:
         raise RuntimeError(ALARM + 'missing ' + ', '.join(missing))
-    sub = http('https://api.elevenlabs.io/v1/user/subscription', headers={'xi-api-key': os.environ['ELEVENLABS_API_KEY']})
-    left = (sub.get('character_limit') or 0) - (sub.get('character_count') or 0)
-    if left < MIN_TTS_CREDITS:
-        raise RuntimeError(ALARM + 'ElevenLabs credits low (' + str(left) + ' characters left)')
+    if configured_cap() is None and included_balance(narration_account()) < 1200:
+        # Local / legacy callers retain the old minimum. Hosted callers first
+        # reconcile YouTube and then budget exact reviewed scene payloads.
+        raise NarrationDeferred('included_balance')
     return youtube_token()
+
+
+def narration_account():
+    return http('https://api.elevenlabs.io/v1/user/subscription',
+                headers={'xi-api-key': os.environ['ELEVENLABS_API_KEY']})
 
 
 
@@ -192,10 +199,16 @@ def prepare(day, ledger, rejected, folder, tracking):
 
 
 def render_reviewed(episode, folder):
+    debit_day = None
+    if configured_cap() is not None:
+        debit_day = reserve_hosted(http, gh_headers(), narration_account(),
+                                  os.environ.get('KITCHEN_TTS_MODEL', 'eleven_multilingual_v2'),
+                                  [scene['narration'] for scene in episode['scenes']])
     for i, scene in enumerate(episode['scenes'][:-1]):
         openai_image(scene['image_prompt'] + '. Photorealistic, appetizing, natural light, Korean home kitchen, '
                      'no text, no logos, no brand packaging, no human faces.', scene['image'])
-    narrate(episode, folder)
+    with reserved_speech(debit_day):
+        narrate(episode, folder)
     episode['logo'] = str(make_logo(folder / 'logo.png'))
     for scene in episode['scenes']:
         scene.pop('image_prompt', None)
@@ -227,8 +240,8 @@ def scheduled_run_day():
     slot = created.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if slot > created:
         slot -= timedelta(days=1)
-    if created - slot > timedelta(hours=8):
-        raise RuntimeError('World Kitchen schedule slot too old to identify safely')
+    # Veto on the actual production window in run_schedule_tomorrow, not a
+    # second elapsed-hours cap. A previous KST day never opens paid production.
     return slot.date()
 
 
@@ -240,6 +253,16 @@ def run_schedule_tomorrow(now=None):
         print(f'::warning title=World Kitchen missed prior-day window::{target} not advanced to another date', flush=True)
         return 'prior_day_window_closed'
     return run(now, target_date=target)
+
+
+def recover_release_slot(release_date, now=None):
+    now = now or datetime.now(KST)
+    target = manual_release_date(release_date, now, os.environ,
+                                 earliest=time(13), latest=time(*PRIOR_DAY_LAST_START))
+    result = run(now.astimezone(KST), target_date=target)
+    if result not in {'scheduled', 'done'}:
+        raise RuntimeError('World Kitchen recovery did not verify a native YouTube reservation: ' + str(result))
+    return result
 
 
 def remember_existing(ledger, sha, day, record, video_id, token, code, expected_reservation):
@@ -286,6 +309,8 @@ def run(now=None, *, target_date=None):
     if record.get('status') == 'upload_submitted':
         raise RuntimeError('Interrupted upload for ' + day + ' and no video with ' + code + ' on the channel; '
                            'check Studio before retrying (ledger left unchanged)')
+    if record.get('status') == 'narration_budget_deferred':
+        return 'narration_budget_deferred'
     if record.get('status') == QUOTA_BLOCK:
         raise RuntimeError(QUOTA_BLOCK_MESSAGE)
     if record.get('status') == 'planning':
@@ -297,6 +322,9 @@ def run(now=None, *, target_date=None):
     if not prior_day and now.hour < EARLIEST_PRODUCTION_HOUR:
         print(f'World Kitchen: {now:%H:%M} KST is before 09:00; no new attempt for {day}.', flush=True)
         return 'before_window'
+    if configured_cap() is not None and not included_balance(narration_account()):
+        # Nothing paid yet. Reconciliation above still works with zero credit.
+        raise NarrationDeferred('included_balance')
     attempts = record.get('attempts', 0) + 1
     rejected = rejected_dishes(record)
     ledger[day] = record = {'status': 'planning', 'attempts': attempts, 'code': code, 'started_at': now.isoformat(),
@@ -321,12 +349,19 @@ def run(now=None, *, target_date=None):
         print('::warning title=World Kitchen held::' + day + ' ' + str(exc), flush=True)
         return 'held'
     try:
-        video = render_reviewed(episode, folder)
+        # Guard the whole invocation; even if research runs across KST midnight,
+        # do not charge a different production day.
+        with reserved_speech(now.date().isoformat() if configured_cap() is not None else None):
+            video = render_reviewed(episode, folder)
+    except NarrationDeferred as exc:
+        ledger[day] = {**record, 'status': 'narration_budget_deferred', 'reason': exc.reason}
+        write_ledger(ledger, sha, day)
+        print(f'::warning title=World Kitchen narration deferred::{day} {exc.reason}', flush=True)
+        return 'narration_budget_deferred'
     except OpenAIQuotaDenied as exc:
         ledger[day] = {**record, 'status': QUOTA_BLOCK, 'reason': exc.reason}
         write_ledger(ledger, sha, day)
         raise
-    digest = hashlib.sha256(video.read_bytes()).hexdigest()
     ready_at = datetime.now(KST)
     if prior_day and ready_at.date() != now.date():
         # A delayed render must never submit a different target or slip into its release day.
@@ -335,6 +370,17 @@ def run(now=None, *, target_date=None):
         print(f'::warning title=World Kitchen missed prior-day window::{day} no upload attempted', flush=True)
         return 'prior_day_window_closed'
     publish_at = expected_reservation or publish_time(ready_at)
+    conflict = None
+    try:
+        cid = TEMPLATE['channel_id']
+        content = upload_content_guard.make_evidence(
+            video, day=day, channel_id=cid, title=episode['title'])
+        upload_content_guard.check(
+            evidence=content, previous=upload_content_guard.kitchen_history(ledger, cid))
+    except upload_content_guard.ContentConflict as exc:
+        # Still reconcile any exact native reservation that appeared while
+        # rendering; an invalid local file does not invalidate an existing slot.
+        conflict = str(exc)
     if prior_day:
         # A Studio reservation may appear while this run is rendering.
         existing = find_existing(token, uploads, code, publish_at=publish_at)
@@ -346,8 +392,14 @@ def run(now=None, *, target_date=None):
             write_ledger(ledger, sha, day)
             print(f'::warning title=World Kitchen missed prior-day window::{day} no upload attempted', flush=True)
             return 'prior_day_window_closed'
+    if conflict is not None:
+        ledger[day] = {**record, 'status':'held', 'reason':conflict}
+        write_ledger(ledger, sha, day)
+        print('::warning title=World Kitchen upload content guard::'+conflict, flush=True)
+        return 'held'
     ledger[day] = record = {**record, 'status': 'upload_submitted', 'dish': episode['dish'], 'title': episode['title'],
-                            'video_sha256': digest, 'publish_at': publish_at.isoformat()}
+                            'video_sha256': content['video_sha256'], 'upload_content':content,
+                            'publish_at': publish_at.isoformat()}
     sha = write_ledger(ledger, sha, day)
     video_id = upload(video, episode, token, publish_at)
     evidence = verify_reservation(video_id, token, code, publish_at) if prior_day else {}
@@ -396,6 +448,8 @@ def main(argv=None):
         return run_private_test()
     if argv == ['--schedule-tomorrow']:
         return run_schedule_tomorrow()
+    if argv == ['--recover-release-slot']:
+        return recover_release_slot(os.environ.get('TARGET_RELEASE_DATE'))
     if not argv:
         return run()
     raise RuntimeError('Unknown mode')

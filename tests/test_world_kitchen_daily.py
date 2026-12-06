@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from world_kitchen import daily as a
+from upload_content_fixtures import content_for_mock_render
 from world_kitchen import episode as e
 from world_kitchen import providers as yt
 
@@ -256,6 +257,7 @@ class Run(unittest.TestCase):
             return a.run(NOW), out.getvalue()
 
     def test_prior_day_reserves_tomorrow_once_and_confirms_readback(self):
+        self.enterContext(patch.object(a.upload_content_guard,'make_evidence',side_effect=content_for_mock_render))
         prior = NOW.replace(hour=13,minute=7)
         target = prior.date()+timedelta(days=1)
         vid = 'a0123456789'
@@ -880,6 +882,7 @@ class Run(unittest.TestCase):
         self.assertIn('no real brand names', e.REVIEW_PROMPT)  # the safety review keeps the brand rule
 
     def test_full_day_is_scheduled_once(self):
+        self.enterContext(patch.object(a.upload_content_guard,'make_evidence',side_effect=content_for_mock_render))
         answers = iter([json.dumps(plan(), ensure_ascii=False), json.dumps({'status': 'PASS', 'issues': []})])
         images, uploads = [], []
 

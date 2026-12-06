@@ -9,6 +9,7 @@ from email.utils import parsedate_to_datetime
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from narration_budget import NarrationDeferred, assert_submission_day, quota_response
 
 ROOT = Path(__file__).resolve().parent
 WORKSPACE = ROOT.parent.parent
@@ -63,6 +64,8 @@ def api(path, payload=None, api_key=None):
         with urllib.request.urlopen(req, timeout=150) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
+        if quota_response(exc.code, exc.read(65536)):
+            raise NarrationDeferred('provider_quota') from None
         # Do not echo request headers, submitted keys, or provider response bodies.
         raise RuntimeError(f"ElevenLabs HTTP {exc.code}: check API permissions, voice access and credits.") from None
 
@@ -183,14 +186,20 @@ def assert_active_news_jobs(jobs):
         if job.get('channel')=='korean' or job.get('channel_id')=='UCWFQVq3zxSnMi1sa0dUTVMQ':
             raise ValueError('Retired English news production is disabled')
 
+def paid_speech_input(d, config, *, validated_text=None):
+    channel=config["channels"][d["channel"]]
+    text=validate(d) if validated_text is None else validated_text
+    delivery=channel.get("delivery","")
+    return ((f"[{delivery}] " if delivery else "") + text, channel.get("model_id", config["model_id"]))
+
 def synthesize(d,folder,*,billing_guard=None):
     assert_active_news_jobs([d])
-    text=validate(d); c=cfg(); voice=c["channels"][d["channel"]]["voice_id"]
+    c=cfg();voice=c["channels"][d["channel"]]["voice_id"]
     if not voice: raise RuntimeError("Choose the saved ElevenLabs voice on the local setup page")
-    model=c['channels'][d['channel']].get('model_id',c['model_id'])
+    text=validate(d)
+    speech_text,model=paid_speech_input(d,c,validated_text=text)
     settings=c['channels'][d['channel']].get('voice_settings',{'stability':0.5,'similarity_boost':0.75,'style':0,'use_speaker_boost':False})
     delivery=c['channels'][d['channel']].get('delivery','')
-    speech_text=('['+delivery+'] ' if delivery else '')+text
     signature=hashlib.sha256(json.dumps([text,voice,model,settings,delivery],ensure_ascii=False,sort_keys=True).encode()).hexdigest()
     cache=read(folder/"narration.json")
     if cache:
@@ -205,7 +214,7 @@ def synthesize(d,folder,*,billing_guard=None):
         if billing_guard is None:
             sub=subscription()
             if sub.get("character_limit") is None or sub.get("character_count") is None: raise RuntimeError("Cannot verify included credit balance")
-            if sub["character_limit"]-sub["character_count"]<len(text): raise RuntimeError("Insufficient included credits; automatic overage is not allowed")
+            if sub["character_limit"]-sub["character_count"]<len(speech_text): raise NarrationDeferred("included_balance")
         else:
             # Explicit additional-batch authorization checks exact speech text,
             # approved config, current pricing/credits and its reserved day limit.
@@ -213,6 +222,7 @@ def synthesize(d,folder,*,billing_guard=None):
             billing_guard(d,speech_text,c)
         entry={"id":d["id"],"signature":signature,"characters":len(text),"state":"submitted","at":now().isoformat()}
         entries.append(entry); write(STATE/"usage.json",ledger)
+        assert_submission_day()
         data=api("/v1/text-to-speech/"+urllib.parse.quote(voice,safe="")+"/with-timestamps?output_format=mp3_44100_128",
             {"text":speech_text,"model_id":model,"voice_settings":settings,"language_code":c['channels'][d['channel']]['language']})
         audio=base64.b64decode(data["audio_base64"],validate=True)

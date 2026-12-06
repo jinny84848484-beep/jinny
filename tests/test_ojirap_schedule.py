@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import cloud_runner as oj
+from upload_content_fixtures import content_for_mock_render
 
 
 class ScheduledDelivery(unittest.TestCase):
@@ -156,12 +157,14 @@ class ScheduledDelivery(unittest.TestCase):
         self.assertEqual(ledger['publications'][0]['at'],'2026-11-30T08:01:00+09:00')
 
     def test_end_to_end_reviewed_batch_reserves_two_or_excludes_graphics(self):
+        self.enterContext(patch.object(oj.upload_content_guard,'make_evidence',side_effect=content_for_mock_render))
         from test_ojirap_only import active, DAY
         release = oj.morning_release(DAY)
         now = release - dt.timedelta(hours=16)
         for graphics_only in (False, True):
             with self.subTest(graphics_only=graphics_only):
                 jobs=active(); media={}
+                jobs[1]['title'] += ' 별개 소재'
                 for n, job in enumerate(jobs):
                     for i, scene in enumerate(job['scenes']):
                         key=('graphic-' if graphics_only and n == 0 else 'photo-')+job['id']+str(i)
