@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from world_kitchen import daily as a
-from upload_content_fixtures import content_for_mock_render
+from tests.upload_content_fixtures import content_for_mock_render
 from world_kitchen import episode as e
 from world_kitchen import providers as yt
 
