@@ -1341,8 +1341,7 @@ Before choosing each story, open and check actual Wikimedia Commons file pages f
 photos with public domain, CC0 or CC BY status; a search snippet, a news screenshot, or a generic photo is not
 evidence. Use the same concrete, indexable English subject phrases in visual_queries. One phrase can target
 a related object or process if its footage can be visibly labeled as illustration without misleading viewers.
-Try direct and related subjects. If you cannot verify sufficient photo candidates, replace the story during this
-same search only when a different subject is permitted. If the application explicitly lists curated stock
+Try direct and related subjects. If you cannot verify sufficient photo candidates, replace the story during this same search only when a different subject is permitted. If the application explicitly lists curated stock
 for that exact topic, the specified number may count as related photo candidates without citing stock URLs.
 For a full opened Commons pair, include visual_file_pages, an array of two objects with url (HTTPS,
 no tracking or fragment) and relationship ('exact_subject' only for the very subject; otherwise 'illustrative').
