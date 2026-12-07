@@ -45,7 +45,7 @@ jobs:
       - name: Test World Kitchen guards (offline)
         env:
           SHORTS_STATE_DIR: ${{ runner.temp }}/world-kitchen-test-state
-        run: python -m unittest tests.test_world_kitchen tests.test_world_kitchen_daily tests.test_narration_budget
+        run: python -m unittest tests.test_world_kitchen tests.test_world_kitchen_daily tests.test_world_kitchen_hosted tests.test_narration_budget
       - name: Produce and deliver World Kitchen
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -65,10 +65,10 @@ jobs:
             exit 1
           fi
           case "$KITCHEN_MODE" in
-            recover_release_slot) python -m world_kitchen.daily --recover-release-slot ;;
-            schedule_tomorrow) python -m world_kitchen.daily --schedule-tomorrow ;;
-            production) python -m world_kitchen.daily ;;
-            private_test) python -m world_kitchen.daily --private-test ;;
+            recover_release_slot) python -m world_kitchen.hosted --recover-release-slot ;;
+            schedule_tomorrow) python -m world_kitchen.hosted --schedule-tomorrow ;;
+            production) python -m world_kitchen.hosted ;;
+            private_test) python -m world_kitchen.hosted --private-test ;;
             *) echo 'Unsupported Kitchen mode' >&2; exit 1 ;;
           esac
       # This repository is public. Keep only the renderer's status and checksum, not draft media.

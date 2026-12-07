@@ -157,8 +157,8 @@ class PriorDayAnchor(unittest.TestCase):
             self.assertIn(f"- cron: '{cron}'", workflow)
         self.assertEqual(workflow.count('- cron:'), len(a.PRIOR_DAY_CRONS))
         self.assertIn("github.event_name == 'schedule' && 'schedule_tomorrow'", workflow)
-        self.assertIn('production) python -m world_kitchen.daily ;;', workflow)
-        self.assertIn('private_test) python -m world_kitchen.daily --private-test ;;', workflow)
+        self.assertIn('production) python -m world_kitchen.hosted ;;', workflow)
+        self.assertIn('private_test) python -m world_kitchen.hosted --private-test ;;', workflow)
 
 
 class ReservationEvidence(unittest.TestCase):
@@ -1008,4 +1008,3 @@ class PrivateQA(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
