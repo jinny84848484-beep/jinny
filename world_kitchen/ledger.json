@@ -78,9 +78,13 @@
     "started_at": "2026-12-04T14:06:55.343790+09:00"
   },
   "2026-12-08": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261208",
-    "started_at": "2026-12-07T22:08:56.655384+09:00"
+    "started_at": "2026-12-07T22:08:56.655384+09:00",
+    "reason": "independent review after one revision: SOURCE_ATTRIBUTION_UNSUPPORTED, INGREDIENT_MISMATCH, STOVETOP_SOURCE_MISMATCH, STOVETOP_COOKWARE_MISMATCH, SEQUENCE_MISMATCH",
+    "rejected_dishes": [
+      "Eggy fried rice"
+    ]
   }
 }
