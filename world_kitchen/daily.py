@@ -49,7 +49,8 @@ RECIPE_REPLAN_CODES = frozenset({'SOURCE_MISMATCH_DISH_NAME', 'SOURCE_MISMATCH_I
 LOCAL_REPLAN_REASONS = frozenset({'guard: kitchen_heating_source', 'guard: kitchen_heating_sequence',
                                   'guard: kitchen_stovetop_source', 'two https recipe sources required'})
 EARLIEST_PRODUCTION_HOUR = 9  # Applies to same-day dispatch only.
-PRIOR_DAY_CRONS = {'7 3 * * *': (12, 7), '7 7 * * *': (16, 7),
+PRIOR_DAY_FIRST_START = (9, 0)
+PRIOR_DAY_CRONS = {'23 0 * * *': (9, 23), '7 3 * * *': (12, 7), '7 7 * * *': (16, 7),
                    '7 10 * * *': (19, 7), '7 12 * * *': (21, 7)}
 # Leave the maximum workflow runtime (40 min) plus a buffer before midnight.
 PRIOR_DAY_LAST_START = (23, 10)
@@ -268,19 +269,34 @@ def scheduled_run_day():
 
 
 def run_schedule_tomorrow(now=None):
-    owner_day = scheduled_run_day()
+    try:
+        owner_day = scheduled_run_day()
+    except (RuntimeError, ValueError):
+        print('shorts_result channel=kitchen release_date=unknown outcome=slot_unidentified', flush=True)
+        raise
     now = (now or datetime.now(KST)).astimezone(KST)
     target = owner_day + timedelta(days=1)
-    if now.date() != owner_day or (now.hour, now.minute) > PRIOR_DAY_LAST_START:
-        print(f'::warning title=World Kitchen missed prior-day window::{target} not advanced to another date', flush=True)
-        return 'prior_day_window_closed'
-    return run(now, target_date=target)
+    if now.date() != owner_day or now.time() > time(*PRIOR_DAY_LAST_START):
+        result = 'prior_day_window_closed'
+    elif now.time() < time(*PRIOR_DAY_FIRST_START):
+        result = 'before_window'
+    else:
+        result = run(now, target_date=target)
+    outcome = {
+        'scheduled': 'reserved', 'done': 'reserved_existing', 'held': 'held',
+        'narration_budget_deferred': 'narration_budget_deferred',
+        'prior_day_window_closed': 'prior_day_window_closed',
+        'before_window': 'before_window',
+    }.get(result, 'unverified')
+    marker = '::warning title=World Kitchen reservation not verified::' if not outcome.startswith('reserved') else ''
+    print(f'{marker}shorts_result channel=kitchen release_date={target} outcome={outcome}', flush=True)
+    return result
 
 
 def recover_release_slot(release_date, now=None):
     now = now or datetime.now(KST)
     target = manual_release_date(release_date, now, os.environ,
-                                 earliest=time(13), latest=time(*PRIOR_DAY_LAST_START))
+                                 earliest=time(*PRIOR_DAY_FIRST_START), latest=time(*PRIOR_DAY_LAST_START))
     result = run(now.astimezone(KST), target_date=target)
     if result not in {'scheduled', 'done'}:
         raise RuntimeError('World Kitchen recovery did not verify a native YouTube reservation: ' + str(result))

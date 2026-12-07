@@ -30,7 +30,8 @@ class PreviewTests(unittest.TestCase):
              patch.object(oj,'preflight') as preflight, patch.object(oj,'openai') as provider, patch.object(oj,'upload') as upload, \
              patch.object(oj.failure,'summary') as message:
             self.assertEqual(oj.produce(schedule_tomorrow=True),'owner_viewpoint_pending')
-            message.assert_called_once()
+            self.assertEqual(message.call_count, 2)
+            message.assert_called_with('shorts_result channel=ojirap release_date=2026-12-07 outcome=owner_viewpoint_pending')
             with self.assertRaises(oj.owner_viewpoint.ViewpointPending):
                 oj.produce(schedule_tomorrow=True,expected_day=DAY)
         preflight.assert_not_called()

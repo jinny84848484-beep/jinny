@@ -36,8 +36,9 @@ on:
         type: string
         required: false
   schedule:
-    # Produce and reserve in the prior afternoon/evening; YouTube owns the 08:00 release.
-    - cron: '37 4 * * *' # 13:37 KST
+    # Open the prior-day work in the morning; reserve as soon as QA passes.
+    - cron: '13 0 * * *' # 09:13 KST first attempt
+    - cron: '37 4 * * *' # 13:37 KST backup
     - cron: '17 7 * * *' # 16:17 KST backup
     - cron: '47 9 * * *' # 18:47 KST backup
     - cron: '17 11 * * *' # 20:17 KST backup
@@ -109,7 +110,9 @@ jobs:
             export OJIRAP_SAFE_STATUS_FILE="$safe_status"
             if OJIRAP_HOSTED_PRIVATE=1 python cloud_runner.py "$RUN_MODE" >"$private_log" 2>&1; then
               cat "$safe_status"
-              echo "Hosted Ojirap command returned successfully; check journal and YouTube for actual status."
+              if [ "$RUN_MODE" = "schedule_tomorrow" ] && ! grep -Eq "^shorts_result .*outcome=reserved(_existing)?$" "$safe_status"; then
+                echo "::warning title=Ojirap reservation not verified::No verified full batch; check the safe shorts_result above."
+              fi
             else
               rc=$?
               cat "$safe_status"
