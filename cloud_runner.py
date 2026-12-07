@@ -868,10 +868,25 @@ def graphics_only_ojirap(job, library):
 SEOUL = ZoneInfo('Asia/Seoul')
 
 OJIRAP_PRIOR_DAY_CRONS = {
+    '13 0 * * *': (9, 13),
     '37 4 * * *': (13, 37), '17 7 * * *': (16, 17), '47 9 * * *': (18, 47),
     '17 11 * * *': (20, 17), '3 12 * * *': (21, 3),
 }
+OJIRAP_PRIOR_DAY_FIRST_START = dt.time(9)
 OJIRAP_PRIOR_DAY_LAST_START = dt.time(23, 10)
+OJIRAP_PRIOR_DAY_OUTCOMES = frozenset({
+    'before_window', 'prior_day_window_closed', 'slot_unidentified',
+    'reserved_existing', 'owner_viewpoint_pending', 'draft_preview_only',
+    'reserved', 'partial_or_no_reservation',
+})
+
+
+def ojirap_schedule_summary(owner_day, outcome):
+    if outcome not in OJIRAP_PRIOR_DAY_OUTCOMES:
+        raise ValueError('Invalid safe schedule outcome')
+    target = (owner_day + dt.timedelta(days=1)).isoformat() if owner_day else 'unknown'
+    failure.summary(f'shorts_result channel=ojirap release_date={target} outcome={outcome}')
+    return outcome
 
 
 def ojirap_schedule_owner_day(now):
@@ -897,8 +912,8 @@ def ojirap_schedule_owner_day(now):
     slot = created.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if slot > created:
         slot -= dt.timedelta(days=1)
-    if created - slot > dt.timedelta(hours=8):
-        raise ReleaseSlotUnavailable('Ojirap schedule slot too old to identify safely')
+    # A delayed morning trigger may still use its own KST day. Never
+    # borrow tomorrow: produce() checks the original slot day and deadline.
     return slot.date()
 
 
@@ -1112,13 +1127,16 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
     owner_day=now.date()
     if schedule_tomorrow:
         now=now.astimezone(SEOUL)
-        owner_day=(ojirap_schedule_owner_day(now) if os.environ.get('GITHUB_EVENT_NAME')=='schedule'
-                   else now.date())
-        if (now.date()!=owner_day or now.hour<13 or now.time()>OJIRAP_PRIOR_DAY_LAST_START):
-            target=owner_day+dt.timedelta(days=1)
-            print(f'::warning title=Ojirap missed prior-day window::{target} not advanced; no production opened.',
-                  flush=True)
-            return
+        try:
+            owner_day=(ojirap_schedule_owner_day(now) if os.environ.get('GITHUB_EVENT_NAME')=='schedule'
+                       else now.date())
+        except (RuntimeError, ValueError):
+            ojirap_schedule_summary(None, 'slot_unidentified')
+            raise
+        if now.date()!=owner_day or now.time()>OJIRAP_PRIOR_DAY_LAST_START:
+            return ojirap_schedule_summary(owner_day, 'prior_day_window_closed')
+        if now.time()<OJIRAP_PRIOR_DAY_FIRST_START:
+            return ojirap_schedule_summary(owner_day, 'before_window')
     day=(owner_day+dt.timedelta(days=int(schedule_tomorrow))).isoformat()
     if expected_day is not None and day != expected_day:
         raise RuntimeError('Recovery production date changed; reconcile before continuation')
@@ -1127,7 +1145,7 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
     if schedule_tomorrow:
         failure.mark('upload')
         if not ojirap_upcoming_room(day,record):
-            return
+            return ojirap_schedule_summary(owner_day, 'reserved_existing')
         failure.mark('ledger')
         sha=reconcile_scheduled(ledger,sha,now)
     if record.get('status')=='complete':
@@ -1162,7 +1180,8 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
         if len(approved) != 2:
             if expected_day is not None:
                 raise owner_viewpoint.ViewpointPending('private_date_scoped_opinions_missing')
-            return missing_viewpoint(day, ledger, sha, record)
+            result = missing_viewpoint(day, ledger, sha, record)
+            return ojirap_schedule_summary(owner_day, result) if schedule_tomorrow else result
         if failure.metadata_only(record, private_journal.MARKER):
             last_failure = failure.public_failure(record.get('last_failure'))
             ledger['days'].pop(day, None)
@@ -1274,6 +1293,11 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
         if record.get('status')=='complete':return
     if schedule_tomorrow:
         publish_reviewed(ledger,sha,day,publish_at=morning_release(day))
+        # A pending or partially excluded batch is not a full reservation.
+        # Native verification also accounts for an intervening manual booking.
+        newest, _ = journal_get()
+        room = ojirap_upcoming_room(day, newest['days'].get(day, {}))
+        return ojirap_schedule_summary(owner_day, 'partial_or_no_reservation' if room else 'reserved')
     else:
         publish_reviewed(ledger,sha,day)
 
@@ -1843,7 +1867,7 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
 
 def run_release_slot_recovery(release_date):
     target = manual_release_date(release_date, p.now(), os.environ,
-                                 earliest=dt.time(13), latest=OJIRAP_PRIOR_DAY_LAST_START)
+                                 earliest=OJIRAP_PRIOR_DAY_FIRST_START, latest=OJIRAP_PRIOR_DAY_LAST_START)
     # Preserve the exact day across any delay before opening the journal.
     day = target.isoformat()
     produce(schedule_tomorrow=True, expected_day=day)

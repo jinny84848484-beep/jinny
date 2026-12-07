@@ -5,7 +5,8 @@ name: World Kitchen daily
 # A failed run = CEO alarm (account/credits). A held day = warning (content), retried once by a later run.
 on:
   schedule:
-    - cron: '7 3 * * *'   # 12:07 KST, day before release
+    - cron: '23 0 * * *'  # 09:23 KST first attempt; reserve immediately when verified
+    - cron: '7 3 * * *'   # 12:07 KST backup, day before release
     - cron: '7 7 * * *'   # 16:07 KST backup
     - cron: '7 10 * * *'  # 19:07 KST backup
     - cron: '7 12 * * *'  # 21:07 KST last backup

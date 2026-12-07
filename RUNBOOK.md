@@ -114,7 +114,7 @@ path under the same quality, concurrency, channel and spend controls.
 For either **Daily Shorts** (08:00 KST) or **World Kitchen daily**
 (19:00 KST), use Actions → Run workflow on `main` with
 `mode=recover_release_slot` and the exact `target_release_date`
-(`YYYY-MM-DD`, Korean calendar). Run inside the prior-day 13:00–23:10
+(`YYYY-MM-DD`, Korean calendar). Run inside the prior-day 09:00–23:10
 KST start window, allowing rendering time before midnight. This does
 not replay the original cron, shift to a different date, or fall back
 to same-day immediate publishing. The manual mode can also be called
@@ -130,6 +130,12 @@ Kitchen reservation at its fixed slot. If a provider billing/usage block
 persists, do not repeat paid requests or assume another secret/project
 is authorized. Separately verified, fully reviewed media must use the
 authorized native fallback instead.
+
+### Prior-day production deadline and operator read-back
+- Start on the release-minus-one KST date: Ojirap at 09:13, Kitchen at 09:23 on GitHub-hosted runners. The existing later slots remain backups. These are trigger times, not guaranteed GitHub start times.
+- Start window 09:00–23:10 KST; do not open a fresh production run after that cutoff. Publish times remain the next day at 08:00/19:00. Before the next KST midnight, upload and verify each native reservation immediately after QA, without waiting for the end of the window. Stop if the intended date rolls over. Never advance a stale trigger to another day's slot.
+- Read `shorts_result` from the actual production step, not offline test output. Only `reserved` and `reserved_existing` show native slot coverage; the latter is not proof of automatic creation. `prior_day_window_closed`, `before_window`, `slot_unidentified`, `owner_viewpoint_pending`, `draft_preview_only`, `held`, and `partial_or_no_reservation` are not completed reservations. Confirm the exact native reservations at 18:30 and 21:55, with the midnight deadline unchanged.
+- GitHub cron can be delayed or missed. Extra early slots are scheduling margin, not a new independent scheduler or a guarantee; use the date-pinned route only when authorized and when duplication/uncertain submissions are ruled out.
 
 ### Production fallback routes (Ojirap and World Kitchen)
 - Both jobs use GitHub-hosted Ubuntu. No local PC, browser cookie, or Power Automate desktop flow is needed. Keep GitHub as the only upload runner. Existing reservation inventory, KST release dates/cutoffs, Ojirap viewpoint approval, and spend guards still apply.
