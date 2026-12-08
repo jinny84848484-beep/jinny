@@ -16,7 +16,7 @@ from openai_billing_guard import BILLING_BLOCK_CODES
 _RESULT = re.compile(
     r'(?:\:\:warning title=World Kitchen reservation not verified\:\:)?'
     r'shorts_result channel=kitchen release_date=(unknown|[0-9]{4}-[0-9]{2}-[0-9]{2}) '
-    r'outcome=(reserved|reserved_existing|held|narration_budget_deferred|prior_day_window_closed|'
+    r'outcome=(reserved|reserved_existing|reserved_external_existing|held|narration_budget_deferred|prior_day_window_closed|'
     r'before_window|slot_unidentified|unverified)'
 )
 _OUTCOMES = frozenset({

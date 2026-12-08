@@ -45,6 +45,23 @@ class PriorDayDeadline(unittest.TestCase):
             summary.assert_called_once_with('shorts_result channel=ojirap release_date=2026-12-08 outcome=prior_day_window_closed')
             ledger.assert_not_called()
 
+    def test_ojirap_complete_journal_with_partial_native_coverage_is_not_success(self):
+        now = dt.datetime(2026, 12, 8, 19, 52, tzinfo=oj.SEOUL)
+        day = '2026-12-09'
+        ledger = {'days': {day: {'status': 'complete'}}, 'publications': []}
+        with patch.dict(oj.os.environ, {'PUBLIC_UPLOADS_ENABLED': 'true', 'GITHUB_EVENT_NAME': 'schedule'}, clear=True), \
+                patch.object(oj.p, 'now', return_value=now), \
+                patch.object(oj, 'ojirap_schedule_owner_day', return_value=now.date()), \
+                patch.object(oj, 'journal_get', return_value=(ledger, 'sha')), \
+                patch.object(oj, 'ojirap_upcoming_room', return_value=True), \
+                patch.object(oj, 'verify_completed_ojirap_batch') as verify, \
+                patch.object(oj.failure, 'summary') as summary, patch.object(oj, 'openai') as paid:
+            self.assertEqual(oj.produce(schedule_tomorrow=True), 'partial_or_no_reservation')
+            verify.assert_called_once_with(ledger['days'][day], day)
+            summary.assert_called_once_with(
+                'shorts_result channel=ojirap release_date=2026-12-09 outcome=partial_or_no_reservation')
+            paid.assert_not_called()
+
     def test_kitchen_no_early_or_late_start_and_hold_is_not_counted_as_reserved(self):
         owner = dt.datetime(2026, 12, 7, 9, 23, tzinfo=wk.KST)
         cases = ((owner.replace(hour=8),'before_window'),

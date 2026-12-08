@@ -206,6 +206,32 @@ class ReservationEvidence(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError,'status incomplete'):
             yt.find_existing('token','UU',self.CODE,publish_at=self.WHEN)
 
+    def test_prior_day_external_slot_only_counts_after_complete_inventory(self):
+        def page(video, next_page=None, description=''):
+            result = {'items':[{'snippet':{'description':description,'resourceId':{'videoId':video}}}]}
+            if next_page:
+                result['nextPageToken'] = next_page
+            return result
+        def details(video, state='processed'):
+            return {'items':[{'id':video,'snippet':{'channelId':yt.TEMPLATE['channel_id']},
+                'status':{'privacyStatus':'private','publishAt':'2026-11-27T10:00:00Z','uploadStatus':state}}]}
+        other = 'b0123456789'
+        cases = [
+            ([page(self.VIDEO), details(self.VIDEO)], yt.ExternalReservationVerified, 'at target time'),
+            ([page(self.VIDEO), details(self.VIDEO, 'failed')], RuntimeError, 'inspect Studio'),
+            ([page(self.VIDEO, 'next'), details(self.VIDEO), page(other), details(other)],
+             RuntimeError, 'Multiple World Kitchen'),
+            ([page(self.VIDEO, 'next'), details(self.VIDEO), page(other, description=self.CODE)],
+             RuntimeError, 'Multiple World Kitchen'),
+            ([page(self.VIDEO, 'next'), details(self.VIDEO), {'bad':'data'}],
+             RuntimeError, 'inventory unreadable'),
+        ]
+        for responses, expected, message in cases:
+            with self.subTest(message=message), patch.object(yt,'http',side_effect=responses):
+                with self.assertRaisesRegex(expected, message) as cm:
+                    yt.find_existing('token','UU',self.CODE,publish_at=self.WHEN)
+                self.assertIs(type(cm.exception), expected)
+
     def test_prior_day_paginates_and_never_treats_truncated_inventory_as_clear(self):
         empty = {'items':[],'nextPageToken':'next'}
         page = {'items':[{'snippet':{'resourceId':{'videoId':self.VIDEO}}}]}
@@ -316,6 +342,20 @@ class Run(unittest.TestCase):
         prepare.assert_not_called()
         upload.assert_not_called()
         self.assertEqual(self.writes,['found_existing'])
+
+    def test_verified_unmarked_reservation_protects_slot_without_writing(self):
+        prior = NOW.replace(hour=13,minute=7)
+        code = a.ExternalReservationVerified()
+        with patch.object(a,'scheduled_run_day',return_value=prior.date()), \
+             patch.object(a,'preflight',return_value=('t','UU')), \
+             patch.object(a,'find_existing',side_effect=code), \
+             patch.object(a,'prepare') as prepare, patch.object(a,'upload') as upload, \
+             redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(a.run_schedule_tomorrow(prior), 'external_reservation_verified')
+        self.assertIn('outcome=reserved_external_existing', log.getvalue())
+        prepare.assert_not_called()
+        upload.assert_not_called()
+        self.assertEqual(self.writes, [])
 
     def test_manual_insert_during_render_prevents_automated_insert(self):
         prior = NOW.replace(hour=13,minute=7)

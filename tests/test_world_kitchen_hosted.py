@@ -12,6 +12,8 @@ class HostedKitchenLogTests(unittest.TestCase):
     def test_only_date_and_outcome_are_forwarded(self):
         status = 'shorts_result channel=kitchen release_date=2026-01-09 outcome=reserved_existing'
         self.assertEqual(hosted.public_line(status + '\n'), status)
+        external = status.replace('reserved_existing', 'reserved_external_existing')
+        self.assertEqual(hosted.public_line(external), external)
         self.assertIsNone(hosted.public_line(status + ' https://example.invalid/video'))
         self.assertIsNone(hosted.public_line(status.replace('01-09', '01-99')))
         self.assertIsNone(hosted.public_line(status.replace('2026-01-09', 'unknown')))
@@ -56,7 +58,8 @@ class HostedKitchenLogTests(unittest.TestCase):
         from pathlib import Path
         yaml = (Path(__file__).resolve().parents[1] / '.github/workflows/world-kitchen.yml').read_text()
         for mode, args in [('production', ''), ('private_test', ' --private-test'),
-                           ('recover_release_slot', ' --recover-release-slot'),
-                           ('schedule_tomorrow', ' --schedule-tomorrow')]:
+                           ('recover_release_slot', ' --recover-release-slot')]:
             self.assertIn(f'{mode}) python -m world_kitchen.hosted{args} ;;', yaml)
+        self.assertIn('python -m world_kitchen.hosted --schedule-tomorrow >"$safe_status" || rc=$?', yaml)
+        self.assertIn('python shorts_reservation_gate.py --channel kitchen --results "$safe_status"', yaml)
         self.assertNotIn('python -m world_kitchen.daily', yaml)

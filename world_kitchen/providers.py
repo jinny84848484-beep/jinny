@@ -29,6 +29,11 @@ class OpenAIQuotaDenied(RuntimeError):
         super().__init__(message)
         self.reason = reason
 
+
+class ExternalReservationVerified(RuntimeError):
+    """One usable, unmarked native reservation exactly fills the target slot."""
+
+
 def http(url, data=None, headers=None, method=None, timeout=180):
     body = None
     if data is not None:
@@ -141,6 +146,8 @@ def find_existing(token, uploads, code, *, publish_at=None):
     # A date marker is an exact standalone line, never a substring or QA marker.
     # The authenticated uploads playlist includes recent private/scheduled videos.
     matches = set()
+    external = set()
+    scanned = set()
     page_token = None
     seen_tokens = set()
     for _ in range(5 if publish_at is not None else 1):
@@ -152,27 +159,36 @@ def find_existing(token, uploads, code, *, publish_at=None):
         if publish_at is not None and not isinstance(data.get('items'), list):
             raise RuntimeError('World Kitchen uploads inventory unreadable; inspect Studio before any upload')
         recent = set()
+        marked_on_page = set()
         for item in data.get('items', []):
             snippet = item.get('snippet', {})
             video_id = snippet.get('resourceId', {}).get('videoId')
             if publish_at is not None:
                 if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
                     raise RuntimeError('Invalid video ID in World Kitchen uploads inventory; inspect Studio')
+                if video_id in scanned:
+                    raise RuntimeError('Duplicate World Kitchen upload inventory entry; inspect Studio')
+                scanned.add(video_id)
                 recent.add(video_id)
             if code in {line.strip() for line in snippet.get('description', '').splitlines()}:
                 if not isinstance(video_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}', video_id):
                     raise RuntimeError('Invalid video ID for existing World Kitchen marker; inspect Studio')
                 matches.add(video_id)
+                marked_on_page.add(video_id)
         if len(matches) > 1:
             raise RuntimeError('Duplicate World Kitchen date markers; inspect Studio before any upload')
-        if publish_at is None or matches:
+        if publish_at is None:
             # Caller verifies exact channel, date, schedule and privacy before adopting.
             return next(iter(matches), None)
-        if recent:
-            guard_unmarked_schedule(token, recent, publish_at)
+        if recent - marked_on_page:
+            external.update(guard_unmarked_schedule(token, recent - marked_on_page, publish_at))
         page_token = data.get('nextPageToken')
         if page_token is None:
-            return None
+            if len(external) > 1 or (external and matches):
+                raise RuntimeError('Multiple World Kitchen reservations on target day; inspect Studio')
+            if external:
+                raise ExternalReservationVerified('Unmarked World Kitchen private reservation at target time')
+            return next(iter(matches), None)
         if not isinstance(page_token, str) or not page_token or page_token in seen_tokens:
             raise RuntimeError('World Kitchen uploads pagination unreadable; inspect Studio before any upload')
         seen_tokens.add(page_token)
@@ -189,6 +205,7 @@ def guard_unmarked_schedule(token, recent, publish_at):
         raise RuntimeError('World Kitchen uploads status incomplete; inspect Studio before any upload')
     kst = ZoneInfo('Asia/Seoul')
     day = publish_at.astimezone(kst).date()
+    exact = set()
     for item in items:
         channel = item.get('snippet', {}).get('channelId')
         if not channel:
@@ -210,8 +227,11 @@ def guard_unmarked_schedule(token, recent, publish_at):
             raise RuntimeError('World Kitchen publishAt unreadable; inspect Studio before any upload') from None
         if when.astimezone(kst).date() == day:
             detail = 'at target time' if when == publish_at else 'at a different time on target day'
-            raise RuntimeError(f'Unmarked World Kitchen private reservation {detail}: '
-                               f'{item["id"]}; inspect Studio before any upload')
+            if when != publish_at or status.get('uploadStatus') not in {'uploaded', 'processed'}:
+                raise RuntimeError(f'Unmarked World Kitchen private reservation {detail}; '
+                                   'inspect Studio before any upload')
+            exact.add(item['id'])
+    return exact
 
 
 def verify_reservation(video_id, token, code, publish_at):
