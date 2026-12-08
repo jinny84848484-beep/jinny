@@ -41,11 +41,12 @@ class ReservationGate(unittest.TestCase):
         base = "shorts_result channel=kitchen release_date=" + day + " outcome="
         self.assertIn("not_verified", self.call("kitchen",
             "::warning title=World Kitchen reservation not verified::" + base + "held", 78)[1])
-        for outcome in ("reserved", "reserved_existing"):
+        for outcome in ("reserved", "reserved_existing", "reserved_external_existing"):
             with self.subTest(outcome=outcome):
                 log, summary = self.call("kitchen", base + outcome, 0)
                 self.assertIn("| verified | " + outcome, log)
                 self.assertIn(day, summary)
+        self.assertIsNone(read_result([base.replace("kitchen", "ojirap") + "reserved_external_existing"], "ojirap"))
 
     def test_midnight_rejects_a_stale_success_without_changing_the_reservation(self):
         with tempfile.TemporaryDirectory() as directory:

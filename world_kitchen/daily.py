@@ -33,7 +33,7 @@ from narration_budget import NarrationDeferred, configured_cap, included_balance
 from prior_day_recovery import ReleaseSlotUnavailable, manual_release_date
 import upload_content_guard
 
-from .providers import ALARM, OpenAIQuotaDenied, find_existing, http, openai_image, openai_text, upload, verify_private_test, verify_reservation, youtube_token
+from .providers import ALARM, ExternalReservationVerified, OpenAIQuotaDenied, find_existing, http, openai_image, openai_text, upload, verify_private_test, verify_reservation, youtube_token
 
 KST = ZoneInfo('Asia/Seoul')
 ROOT = Path(__file__).resolve().parents[1]
@@ -284,6 +284,7 @@ def run_schedule_tomorrow(now=None):
         result = run(now, target_date=target)
     outcome = {
         'scheduled': 'reserved', 'done': 'reserved_existing', 'held': 'held',
+        'external_reservation_verified': 'reserved_external_existing',
         'narration_budget_deferred': 'narration_budget_deferred',
         'prior_day_window_closed': 'prior_day_window_closed',
         'before_window': 'before_window',
@@ -298,7 +299,7 @@ def recover_release_slot(release_date, now=None):
     target = manual_release_date(release_date, now, os.environ,
                                  earliest=time(*PRIOR_DAY_FIRST_START), latest=time(*PRIOR_DAY_LAST_START))
     result = run(now.astimezone(KST), target_date=target)
-    if result not in {'scheduled', 'done'}:
+    if result not in {'scheduled', 'done', 'external_reservation_verified'}:
         raise RuntimeError('World Kitchen recovery did not verify a native YouTube reservation: ' + str(result))
     return result
 
@@ -340,8 +341,14 @@ def run(now=None, *, target_date=None):
         return 'held'
     token, uploads = preflight()
     code = code_for(day)
-    existing = (find_existing(token, uploads, code, publish_at=expected_reservation) if prior_day
-                else find_existing(token, uploads, code))
+    try:
+        existing = (find_existing(token, uploads, code, publish_at=expected_reservation) if prior_day
+                    else find_existing(token, uploads, code))
+    except ExternalReservationVerified:
+        if not prior_day:
+            raise
+        # Covered externally; do not adopt or mutate someone else's reservation.
+        return 'external_reservation_verified'
     if existing:
         return remember_existing(ledger, sha, day, record, existing, token, code, expected_reservation)
     if record.get('status') == 'upload_submitted':
@@ -421,7 +428,10 @@ def run(now=None, *, target_date=None):
         conflict = str(exc)
     if prior_day:
         # A Studio reservation may appear while this run is rendering.
-        existing = find_existing(token, uploads, code, publish_at=publish_at)
+        try:
+            existing = find_existing(token, uploads, code, publish_at=publish_at)
+        except ExternalReservationVerified:
+            return 'external_reservation_verified'
         if existing:
             return remember_existing(ledger, sha, day, record, existing, token, code, publish_at)
         if datetime.now(KST).date() != now.date():

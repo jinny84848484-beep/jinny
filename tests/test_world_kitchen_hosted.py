@@ -12,6 +12,8 @@ class HostedKitchenLogTests(unittest.TestCase):
     def test_only_date_and_outcome_are_forwarded(self):
         status = 'shorts_result channel=kitchen release_date=2026-01-09 outcome=reserved_existing'
         self.assertEqual(hosted.public_line(status + '\n'), status)
+        external = status.replace('reserved_existing', 'reserved_external_existing')
+        self.assertEqual(hosted.public_line(external), external)
         self.assertIsNone(hosted.public_line(status + ' https://example.invalid/video'))
         self.assertIsNone(hosted.public_line(status.replace('01-09', '01-99')))
         self.assertIsNone(hosted.public_line(status.replace('2026-01-09', 'unknown')))

@@ -9,12 +9,12 @@ import re
 import sys
 from zoneinfo import ZoneInfo
 
-VERIFIED = frozenset({"reserved", "reserved_existing"})
-COMMON = VERIFIED | {"before_window", "prior_day_window_closed", "slot_unidentified"}
+VERIFIED = frozenset({"reserved", "reserved_existing", "reserved_external_existing"})
+COMMON = {"reserved", "reserved_existing", "before_window", "prior_day_window_closed", "slot_unidentified"}
 OUTCOMES = {
     "ojirap": COMMON | {"owner_viewpoint_pending", "draft_preview_only",
                         "partial_or_no_reservation"},
-    "kitchen": COMMON | {"held", "narration_budget_deferred", "unverified"},
+    "kitchen": COMMON | {"reserved_external_existing", "held", "narration_budget_deferred", "unverified"},
 }
 KITCHEN_WARNING = "::warning title=World Kitchen reservation not verified::"
 STATUS = re.compile(
