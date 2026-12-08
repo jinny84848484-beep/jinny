@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 import sys
 from zoneinfo import ZoneInfo
+from shorts_reservation_gate import VERIFIED, read_result
 
 KST = ZoneInfo("Asia/Seoul")
 CHANNELS = {
     "ojirap": ("Daily Shorts", ".github/workflows/shorts.yml",
-               (dt.time(13,37), dt.time(16,17), dt.time(18,47), dt.time(20,17), dt.time(21,3)), "08:00", 2),
+               (dt.time(9,13), dt.time(13,37), dt.time(16,17), dt.time(18,47), dt.time(20,17), dt.time(21,3)), "08:00", 2),
     "kitchen": ("World Kitchen daily", ".github/workflows/world-kitchen.yml",
-                (dt.time(13,7), dt.time(16,7), dt.time(19,7), dt.time(21,7)), "19:00", 1),
+                (dt.time(9,23), dt.time(12,7), dt.time(16,7), dt.time(19,7), dt.time(21,7)), "19:00", 1),
 }
 ACTIVE = {"queued", "in_progress", "requested", "waiting", "pending"}
 
@@ -53,11 +54,31 @@ def inspect(actions, now, target, *, grace=dt.timedelta(minutes=45)):
             raw_started=r.get("run_started_at")
             started=instant(raw_started) if raw_started else None
             if started and (started<born or started>at): raise ValueError("invalid run start")
-            found.append({"id":r["id"],"created":born.isoformat(),"started":started.isoformat() if started else None,
-                          "status":r.get("status"),"conclusion":r.get("conclusion")})
+            row = {"id":r["id"],"created":born.isoformat(),"started":started.isoformat() if started else None,
+                   "status":r.get("status"),"conclusion":r.get("conclusion")}
+            # The optional capture must come from the production step, never from
+            # offline test output or an inferred GitHub conclusion.
+            raw_result = r.get("production_result")
+            if isinstance(raw_result, str) and len(raw_result) <= 256:
+                parsed = read_result(raw_result.splitlines(), key)
+                if parsed:
+                    row.update(reported_release_day=parsed[0], reported_outcome=parsed[1])
+            found.append(row)
         found.sort(key=lambda item:item["created"])
-        if found:
-            state="scheduled_run_active" if any(r["status"] in ACTIVE for r in found) else "scheduled_run_seen"
+        exact = [r for r in found if r.get("reported_release_day") == target.isoformat()]
+        other = [r for r in found if r.get("reported_release_day") not in (None, "unknown", target.isoformat())]
+        if any(r["reported_outcome"] in VERIFIED and r["conclusion"] == "success" for r in exact):
+            state="reservation_reported"
+        elif any(r["status"] in ACTIVE and r not in other for r in found):
+            state="scheduled_run_active"
+        elif exact:
+            state=exact[-1]["reported_outcome"]
+            if state in VERIFIED:
+                state="reservation_evidence_conflict"
+        elif other and len(other) == len(found):
+            state="only_other_release_results"
+        elif found:
+            state="scheduled_run_seen"
         elif at<first+grace: state="first_slot_grace"
         elif not covers_start: state="incomplete_snapshot"
         elif at<last+grace: state="not_observed_after_first_slot"

@@ -110,8 +110,8 @@ jobs:
             export OJIRAP_SAFE_STATUS_FILE="$safe_status"
             if OJIRAP_HOSTED_PRIVATE=1 python cloud_runner.py "$RUN_MODE" >"$private_log" 2>&1; then
               cat "$safe_status"
-              if [ "$RUN_MODE" = "schedule_tomorrow" ] && ! grep -Eq "^shorts_result .*outcome=reserved(_existing)?$" "$safe_status"; then
-                echo "::warning title=Ojirap reservation not verified::No verified full batch; check the safe shorts_result above."
+              if [ "$RUN_MODE" = "schedule_tomorrow" ]; then
+                python shorts_reservation_gate.py --channel ojirap --results "$safe_status"
               fi
             else
               rc=$?
@@ -152,7 +152,7 @@ jobs:
           fi
       # No plaintext Actions artifacts. The only upload is the explicitly encrypted preview.
       - name: Save encrypted Ojirap draft preview
-        if: success()
+        if: ${{ success() || (!cancelled() && (github.event_name == 'schedule' || inputs.mode == 'schedule_tomorrow')) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ojirap-preview-${{ github.run_id }}

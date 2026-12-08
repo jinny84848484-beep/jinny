@@ -28,7 +28,35 @@ class ScheduleWatch(unittest.TestCase):
     def test_incomplete_snapshot_does_not_yield_no_run_alarm(self):
         self.assertEqual(check([])['ojirap']['state'],'incomplete_snapshot')
     def test_first_slot_window_does_not_report_absence(self):
-        self.assertEqual(check([OLD],'2026-12-05T13:50:00+09:00')['ojirap']['state'],'first_slot_grace')
+        self.assertEqual(check([OLD],'2026-12-05T09:50:00+09:00')['ojirap']['state'],'first_slot_grace')
+        self.assertEqual(check([OLD],'2026-12-05T10:00:00+09:00')['ojirap']['state'],'not_observed_after_first_slot')
+        self.assertEqual(check([OLD],'2026-12-05T10:09:00+09:00')['kitchen']['state'],'not_observed_after_first_slot')
+    def test_delayed_success_from_wrong_release_day_is_not_evidence(self):
+        late = row(2, '2026-12-05T10:52:00Z')
+        late['production_result'] = 'shorts_result channel=ojirap release_date=2026-12-05 outcome=prior_day_window_closed'
+        self.assertEqual(check([OLD, late])['ojirap']['state'], 'only_other_release_results')
+    def test_same_target_hold_not_mistaken_for_booked_even_on_green_legacy_run(self):
+        late = row(2, '2026-12-05T10:52:00Z')
+        late['production_result'] = 'shorts_result channel=ojirap release_date=2026-12-06 outcome=owner_viewpoint_pending'
+        self.assertEqual(check([OLD, late])['ojirap']['state'], 'owner_viewpoint_pending')
+        ok = row(3, '2026-12-05T12:10:00Z')
+        ok['production_result'] = 'shorts_result channel=ojirap release_date=2026-12-06 outcome=reserved'
+        self.assertEqual(check([OLD, late, ok])['ojirap']['state'], 'reservation_reported')
+        ok['conclusion'] = 'failure'
+        self.assertEqual(check([OLD, late, ok])['ojirap']['state'], 'reservation_evidence_conflict')
+    def test_production_windows_match_active_workflows(self):
+        import datetime as dt
+        from pathlib import Path
+        import re
+        from shorts_schedule_watch import CHANNELS, KST
+        root = Path(__file__).resolve().parents[1]
+        for _, workflow_path, slots, _, _ in CHANNELS.values():
+            yaml = (root / workflow_path).read_text()
+            expected = []
+            for minute, hour in re.findall(r"- cron: '([0-9]+) ([0-9]+) \* \* \*'", yaml):
+                utc = dt.datetime(2026, 12, 8, int(hour), int(minute), tzinfo=dt.timezone.utc)
+                expected.append(utc.astimezone(KST).time())
+            self.assertEqual(tuple(expected), slots)
     def test_explicit_date_is_preserved_after_midnight(self):
         self.assertEqual(check([OLD],'2026-12-06T00:30:00+09:00')['kitchen']['next_day_release_kst'],'19:00')
     def test_future_and_duplicate_rejected(self):

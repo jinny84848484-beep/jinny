@@ -1149,8 +1149,11 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
         failure.mark('ledger')
         sha=reconcile_scheduled(ledger,sha,now)
     if record.get('status')=='complete':
-        if schedule_tomorrow and os.environ.get('GITHUB_EVENT_NAME')=='schedule':
-            verify_completed_ojirap_batch(record, day)
+        if schedule_tomorrow:
+            # The native inventory above already returned on exact 2/2 coverage.
+            if os.environ.get('GITHUB_EVENT_NAME') == 'schedule':
+                verify_completed_ojirap_batch(record, day)
+            return ojirap_schedule_summary(owner_day, 'partial_or_no_reservation')
         else:
             print('Daily batch already recorded; no new upload.', flush=True)
         return

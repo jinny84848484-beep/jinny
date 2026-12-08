@@ -66,7 +66,16 @@ jobs:
           fi
           case "$KITCHEN_MODE" in
             recover_release_slot) python -m world_kitchen.hosted --recover-release-slot ;;
-            schedule_tomorrow) python -m world_kitchen.hosted --schedule-tomorrow ;;
+            schedule_tomorrow)
+              umask 077
+              safe_status="$(mktemp "${RUNNER_TEMP}/kitchen-safe-status.XXXXXX")"
+              trap 'rm -f "$safe_status"' EXIT
+              rc=0
+              python -m world_kitchen.hosted --schedule-tomorrow >"$safe_status" || rc=$?
+              cat "$safe_status"
+              if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+              python shorts_reservation_gate.py --channel kitchen --results "$safe_status"
+              ;;
             production) python -m world_kitchen.hosted ;;
             private_test) python -m world_kitchen.hosted --private-test ;;
             *) echo 'Unsupported Kitchen mode' >&2; exit 1 ;;
