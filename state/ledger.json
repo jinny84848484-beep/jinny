@@ -11795,6 +11795,13 @@
       "scheduled_for": "2026-12-09T23:00:00Z",
       "retry_hold": true,
       "active_stage": "editorial_review_1",
+      "last_failure": {
+        "stage": "review",
+        "cause": "unknown",
+        "message": "Unexpected failure; reconcile before a retry",
+        "at": "2026-12-09T11:11:49Z",
+        "exit_code": 47
+      },
       "checkpoints": {
         "research": {
           "status": "completed",
