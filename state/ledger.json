@@ -11788,6 +11788,20 @@
       },
       "status": "research_submitted",
       "active_stage": "research"
+    },
+    "2026-12-10": {
+      "private_editorial_v1": true,
+      "status": "research_submitted",
+      "scheduled_for": "2026-12-09T23:00:00Z",
+      "active_stage": "research",
+      "checkpoints": {
+        "research": {
+          "status": "submitted",
+          "request_hash": "6a3bcc7635912e066454e3148352394253edcc491d5895bbc8e3173c67977507",
+          "at": "2026-12-09T20:08:58.868442+09:00",
+          "attempts": 1
+        }
+      }
     }
   },
   "publications": [
