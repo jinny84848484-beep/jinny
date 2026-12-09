@@ -88,9 +88,14 @@
     ]
   },
   "2026-12-10": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261210",
-    "started_at": "2026-12-09T20:46:24.740441+09:00"
+    "started_at": "2026-12-09T20:46:24.740441+09:00",
+    "reason": "guard: kitchen_recipe_source (replacement reused rejected source)",
+    "rejected_dishes": [
+      "치킨 퀘사디야",
+      "Chilli corn & spring onion quesadilla"
+    ]
   }
 }
