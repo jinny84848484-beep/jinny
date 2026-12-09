@@ -19,6 +19,7 @@ import ojirap_public_journal as private_journal
 import ojirap_reservation_inventory
 import upload_content_guard
 from prior_day_recovery import ReleaseSlotUnavailable, manual_release_date
+from shorts_start_backup import runner_gate
 from narration_budget import NarrationDeferred, configured_cap, included_balance, reserved_speech, reserve_hosted
 from openai_billing_guard import BILLING_BLOCK_CODES, billing_block_reason
 
@@ -1126,7 +1127,7 @@ def missing_viewpoint(day, ledger, sha, record):
     return 'draft_preview_only'
 
 
-def produce(*, expected_day=None, schedule_tomorrow=False):
+def produce(*, expected_day=None, schedule_tomorrow=False, validated_backup=False):
     failure.reset()
     if os.environ.get('PUBLIC_UPLOADS_ENABLED')!='true':raise RuntimeError('Public production is not enabled')
     now=p.now()
@@ -1187,8 +1188,10 @@ def produce(*, expected_day=None, schedule_tomorrow=False):
     if owner_viewpoint.hosted():
         failure.mark('approval')
         packet_state, approved = owner_viewpoint.hosted_packet(day)
-        channel_commentary = (schedule_tomorrow and expected_day is None
-                              and packet_state == 'absent' and owner_viewpoint.native_channel_mode())
+        channel_commentary = (schedule_tomorrow and packet_state == 'absent' and (
+            (expected_day is None and owner_viewpoint.native_channel_mode())
+            or (validated_backup and expected_day == day and owner_viewpoint.configured_channel_mode())
+        ))
         if packet_state != 'approved' and not channel_commentary:
             if expected_day is not None:
                 raise owner_viewpoint.ViewpointPending('private_date_scoped_opinions_missing')
@@ -1929,13 +1932,20 @@ def run_release_slot_recovery(release_date):
         raise RuntimeError('Ojirap recovery did not verify both native reservations')
 
 
+def run_scheduled_backup(release_date):
+    failure.reset()
+    target = runner_gate('ojirap', release_date, p.now(), os.environ)
+    return produce(schedule_tomorrow=True, expected_day=target.isoformat(), validated_backup=True)
+
+
 if __name__=='__main__':
-    a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','produce','schedule_tomorrow','recover_release_slot','stage_produce','stage_dec1_reserved_recovery','expire_stale_additional']);args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('mode',choices=['preflight','produce','schedule_tomorrow','recover_release_slot','scheduled_backup','stage_produce','stage_dec1_reserved_recovery','expire_stale_additional']);args=a.parse_args()
     try:
         if args.mode=='preflight':preflight()
         elif args.mode=='produce':produce()
         elif args.mode=='schedule_tomorrow':produce(schedule_tomorrow=True)
         elif args.mode=='recover_release_slot':run_release_slot_recovery(os.environ.get('TARGET_RELEASE_DATE'))
+        elif args.mode=='scheduled_backup':run_scheduled_backup(os.environ.get('TARGET_RELEASE_DATE'))
         elif args.mode=='expire_stale_additional':expire_stale_additional()
         else:
             from staged_runner import run_staged

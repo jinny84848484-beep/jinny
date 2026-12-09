@@ -17,9 +17,9 @@ on:
         required: true
         type: choice
         default: production
-        options: [production, recover_release_slot, private_test]
+        options: [production, recover_release_slot, scheduled_backup, private_test]
       target_release_date:
-        description: 'recover_release_slot only: explicit next KST date (YYYY-MM-DD)'
+        description: 'recover_release_slot / scheduled_backup only: explicit next KST date (YYYY-MM-DD)'
         required: false
         type: string
 permissions:
@@ -60,18 +60,22 @@ jobs:
           TARGET_RELEASE_DATE: ${{ inputs.target_release_date }}
           KITCHEN_SCHEDULE: ${{ github.event.schedule }}
         run: |
-          if [ -n "$TARGET_RELEASE_DATE" ] && [ "$KITCHEN_MODE" != "recover_release_slot" ]; then
-            echo "::error title=World Kitchen::Use recover_release_slot with a target release date."
+          if [ -n "$TARGET_RELEASE_DATE" ] && [ "$KITCHEN_MODE" != "recover_release_slot" ] && [ "$KITCHEN_MODE" != "scheduled_backup" ]; then
+            echo "::error title=World Kitchen::A target release date requires recover_release_slot or scheduled_backup."
             exit 1
           fi
           case "$KITCHEN_MODE" in
             recover_release_slot) python -m world_kitchen.hosted --recover-release-slot ;;
-            schedule_tomorrow)
+            schedule_tomorrow|scheduled_backup)
               umask 077
               safe_status="$(mktemp "${RUNNER_TEMP}/kitchen-safe-status.XXXXXX")"
               trap 'rm -f "$safe_status"' EXIT
               rc=0
-              python -m world_kitchen.hosted --schedule-tomorrow >"$safe_status" || rc=$?
+              if [ "$KITCHEN_MODE" = "scheduled_backup" ]; then
+                python -m world_kitchen.hosted --scheduled-backup >"$safe_status" || rc=$?
+              else
+                python -m world_kitchen.hosted --schedule-tomorrow >"$safe_status" || rc=$?
+              fi
               cat "$safe_status"
               if [ "$rc" -ne 0 ]; then exit "$rc"; fi
               python shorts_reservation_gate.py --channel kitchen --results "$safe_status"
