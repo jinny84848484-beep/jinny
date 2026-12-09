@@ -145,3 +145,39 @@ authorized native fallback instead.
 - Ojirap's RSS feeds are advisory. Empty feeds continue to the existing web-research stage and its primary/independent-source checks. In visual discovery the exact/source-provided, related subject, Commons category and curated stock routes are distinct; ordinary network failures in one discovery route do not stop the rest.
 - Optional repository variable `OJIRAP_CURATED_STOCK_JSON`: a JSON array of operator-verified **public photo metadata only** (maximum 12 entries, 12 KB). Each Pixabay item needs `topic_key`, `rights_reviewed: true`, `source` (public /photos/ page), `url` (matching HTTPS Pixabay CDN JPG), `credit`, and lowercase file `sha256`. Check the original license and third-party rights and verify it is a real photograph, not AI. Do not use unverified SNS images, API keys, drafts or private links. These photos are always labeled illustrative, hashed at review/fetch, and must pass the normal visual review; do not register a generic/deceptive image. Empty variable means no Pixabay search or scraping. This route does not require an API account.
 - World Kitchen uses SNS/video as recipe discovery leads; verify exact ingredients, source quantities, cookware and ordering on accessible recipe pages. A source rejection or unusable returned plan can spend the existing single replacement slot, not an unbounded retry or provider switch. AI cooking illustrations follow the reviewed stage and keep disclosure. Billing, authentication, interrupted uploads and ambiguous provider results are not reasons to perform additional paid retries or to re-upload. Never recharge or add a paid provider automatically.
+
+### Independent pre-day start backup
+
+Keep the normal 09:13 KST Ojirap / 09:23 KST World Kitchen schedules and their
+existing fallback slots. An **independent** scheduler (not another GitHub
+`schedule` job and not a wake dependent on the user's PC) can check at 10:35
+KST. Pass the intended next KST release date explicitly, calculated for that
+scheduled occurrence. Do not recalculate it for a late replay.
+
+```sh
+python3 shorts_start_backup.py --channel ojirap --release-date YYYY-MM-DD
+python3 shorts_start_backup.py --channel kitchen --release-date YYYY-MM-DD
+```
+
+These commands only inspect Actions. To make the actual backup start, add
+`--execute --state-dir /path/to/persistent-shorts-claims` on one independent
+host, with a narrowly scoped GitHub repository credential (Actions write) in
+the scheduler's secret store as `SHORTS_ACTIONS_BACKUP_TOKEN`. Do not commit
+the value, claim directory, or run output. Never retry a POST with an
+uncertain result; check Actions instead. A browser/approved orchestrator
+can also submit `workflow_dispatch` on `main`, once per missing channel
+with `mode=scheduled_backup` and exactly the same explicit date.
+
+Each production workflow double-checks the same-day Actions inventory inside
+its **existing concurrency group**. Unknown/incomplete evidence, an active or
+possibly relevant previous run, an old or out-of-window target, or a workflow
+rerun must not start production. Existing native YouTube reservation and
+ledger checks still happen before paid content generation. Editorial holds,
+auth and billing failures are not retried by the backup. Ojirap owner text
+wins when approved; only genuinely absent/expired input uses the configured
+channel-commentary path. Generic manual recovery is unchanged. Backup runs
+are explicitly dispatched, not counted as native scheduled success.
+
+Neither merging the code nor a successful POST proves the independent
+scheduler is connected, or that videos are reserved. Verify the fresh
+workflow_dispatch run, exact date, and native reservations separately.

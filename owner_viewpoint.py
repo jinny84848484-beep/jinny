@@ -107,10 +107,12 @@ def hosted_packet(day):
     return 'approved', approved
 
 
+def configured_channel_mode():
+    return hosted() and (os.environ.get('OJIRAP_MISSING_VIEWPOINT_MODE') or 'channel_commentary') == 'channel_commentary'
+
+
 def native_channel_mode():
-    return (hosted() and os.environ.get('GITHUB_EVENT_NAME') == 'schedule'
-            and (os.environ.get('OJIRAP_MISSING_VIEWPOINT_MODE') or 'channel_commentary')
-            == 'channel_commentary')
+    return os.environ.get('GITHUB_EVENT_NAME') == 'schedule' and configured_channel_mode()
 
 
 CHANNEL_LABEL = '채널의 시선'

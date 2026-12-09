@@ -31,6 +31,7 @@ from .ledger import code_for, gh_headers, read_ledger, recent_dishes, write_ledg
 from .pipeline import TEMPLATE, render
 from narration_budget import NarrationDeferred, configured_cap, included_balance, reserved_speech, reserve_hosted
 from prior_day_recovery import ReleaseSlotUnavailable, manual_release_date
+from shorts_start_backup import runner_gate
 import upload_content_guard
 
 from .providers import ALARM, ExternalReservationVerified, OpenAIQuotaDenied, find_existing, http, openai_image, openai_text, upload, verify_private_test, verify_reservation, youtube_token
@@ -274,6 +275,10 @@ def run_schedule_tomorrow(now=None):
     except (RuntimeError, ValueError):
         print('shorts_result channel=kitchen release_date=unknown outcome=slot_unidentified', flush=True)
         raise
+    return run_dated_window(owner_day, now)
+
+
+def run_dated_window(owner_day, now=None):
     now = (now or datetime.now(KST)).astimezone(KST)
     target = owner_day + timedelta(days=1)
     if now.date() != owner_day or now.time() > time(*PRIOR_DAY_LAST_START):
@@ -498,6 +503,10 @@ def main(argv=None):
         return run_schedule_tomorrow()
     if argv == ['--recover-release-slot']:
         return recover_release_slot(os.environ.get('TARGET_RELEASE_DATE'))
+    if argv == ['--scheduled-backup']:
+        now = datetime.now(KST)
+        target = runner_gate('kitchen', os.environ.get('TARGET_RELEASE_DATE'), now, os.environ)
+        return run_dated_window(target - timedelta(days=1), now)
     if not argv:
         return run()
     raise RuntimeError('Unknown mode')
