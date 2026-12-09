@@ -21,6 +21,7 @@ MESSAGES = {
     'schedule_mismatch': 'Release plan or active reservation differs from the expected slot',
     'media_unverified': 'Media relevance was not verified',
     'nothing_publishable': 'No reviewed story satisfies publication requirements',
+    'editorial_hold': 'Editorial review did not pass; batch held for a new draft',
     'invalid_mode': 'Unsupported Ojirap missing-viewpoint mode',
     'account_config': 'Required service configuration is missing or invalid',
 }
@@ -71,6 +72,7 @@ def cause(exc):
     if msg == 'Invalid Ojirap missing-viewpoint mode': return 'invalid_mode'
     if msg == 'Direct media relevance is not verified': return 'media_unverified'
     if msg == 'No reviewed story is publishable; batch held': return 'nothing_publishable'
+    if msg == 'Editorial review did not pass; batch held': return 'editorial_hold'
     if msg.startswith(('Missing required environment:', 'Missing required preflight configuration:')): return 'account_config'
     if msg.startswith(('Interrupted external request:', 'Private production interruption:')): return 'interrupted'
     if msg.startswith(('Completed stage checkpoint unavailable;', 'Stage checkpoint input changed;', 'Ojirap pending research integrity mismatch;')): return 'checkpoint'

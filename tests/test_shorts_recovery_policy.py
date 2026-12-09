@@ -122,6 +122,7 @@ class DiagnosticsTests(unittest.TestCase):
                 oj.http('https://example.invalid/unused')
         self.assertEqual(diagnostics.cause(error.exception),'transport')
         self.assertEqual(diagnostics.cause(RuntimeError('Network request failed; arbitrary message')),'unknown')
+        self.assertEqual(diagnostics.cause(RuntimeError('Editorial review did not pass; batch held')),'editorial_hold')
         diagnostics.mark('research',DAY)
         data = {'days':{DAY:{journal.MARKER:True,'status':'research_submitted'}}}
         write = Mock()

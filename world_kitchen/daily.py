@@ -118,6 +118,11 @@ def rejected_dishes(record):
     return list(dict.fromkeys(x for x in values if isinstance(x, str) and x.strip()))[-4:]
 
 
+def reused_rejected(plan, rejected_urls):
+    urls = plan.get('sources') if isinstance(plan, dict) else None
+    return isinstance(urls, list) and any(isinstance(u, str) and u in rejected_urls for u in urls)
+
+
 def prepare(day, ledger, rejected, folder, tracking):
     recent = list(recent_dishes(ledger))
     # Failed plans are not published dishes, but a short cooldown prevents
@@ -203,10 +208,22 @@ def prepare(day, ledger, rejected, folder, tracking):
                        + exclusions)
             plan = parse_json(openai_text(request, REVISE_PROMPT, search=True))
         tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
-        if replan and rejected_recipe_urls and isinstance(plan, dict):
-            new_urls = plan.get('sources')
-            if isinstance(new_urls, list) and any(
-                    isinstance(url, str) and url in rejected_recipe_urls for url in new_urls):
+        if replan and rejected_recipe_urls and reused_rejected(plan, rejected_recipe_urls):
+            # One bounded correction: the model ignored the exclusion list. Name
+            # the reused URLs and the dish explicitly, then hold if it repeats.
+            reused = sorted(u for u in plan.get('sources', []) if isinstance(u, str) and u in rejected_recipe_urls)
+            dish = plan.get('dish')
+            if isinstance(dish, str) and dish.strip():
+                if dish not in recent:
+                    recent.append(dish)
+                if dish not in rejected:
+                    rejected.append(dish)
+            request += ('\nYour previous replacement reused rejected URLs ' + json.dumps(reused, ensure_ascii=False)
+                        + '. Choose a different dish whose two https recipe sources are both new and not in the '
+                        'rejected list. Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False))
+            plan = parse_json(openai_text(request, REPLAN_PROMPT, search=True))
+            tracking['dish'] = plan.get('dish') if isinstance(plan, dict) else None
+            if reused_rejected(plan, rejected_recipe_urls):
                 (folder / 'plan_revised.json').write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')
                 raise Hold(f'guard: {replacement_source_guard} (replacement reused rejected source)')
         if replan and rejected_heat_url and isinstance(plan, dict):

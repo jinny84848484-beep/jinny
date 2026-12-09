@@ -832,7 +832,9 @@ class Run(unittest.TestCase):
         replacement.update(dish='다른 테스트 요리', country='Japan')
         failure = {'status': 'FAIL', 'issues': [{'code': 'ATTRIBUTION_UNSUPPORTED',
                    'explanation': 'Recipe source does not establish country.'}]}
-        responses = iter(map(json.dumps, (first, failure, replacement)))
+        again = copy.deepcopy(replacement)
+        again['dish'] = '또 다른 테스트 요리'
+        responses = iter(map(json.dumps, (first, failure, replacement, again)))
         calls = []
 
         def text(prompt, instructions, **kwargs):
@@ -843,7 +845,11 @@ class Run(unittest.TestCase):
                                openai_text=text, openai_image=lambda *x: self.fail('no images'),
                                upload=lambda *x: self.fail('no upload'))
         self.assertEqual(result, 'held')
-        self.assertEqual([call[1] for call in calls], [e.PLAN_PROMPT, e.REVIEW_PROMPT, e.REPLAN_PROMPT])
+        # One bounded correction names the reused URLs, then the guard holds.
+        self.assertEqual([call[1] for call in calls],
+                         [e.PLAN_PROMPT, e.REVIEW_PROMPT, e.REPLAN_PROMPT, e.REPLAN_PROMPT])
+        self.assertIn('reused rejected URLs', calls[-1][0])
+        self.assertIn(replacement['dish'], calls[-1][0])
         self.assertIn(first['dish'], calls[-1][0])
         self.assertTrue(all(url in calls[-1][0] for url in first['sources']))
         self.assertIn('kitchen_origin_source', self.store[DAY]['reason'])
@@ -902,9 +908,35 @@ class Run(unittest.TestCase):
         second['dish'] = '다른 테스트 요리'
         failure = {'status': 'FAIL', 'issues': [{'code': 'AMOUNT_MISMATCH'}]}
         with tempfile.TemporaryDirectory() as folder, patch.object(
-                a, 'openai_text', side_effect=list(map(json.dumps, (first, failure, second)))):
+                a, 'openai_text', side_effect=list(map(json.dumps, (first, failure, second, second)))):
             with self.assertRaisesRegex(a.Hold, 'kitchen_recipe_source'):
                 a.prepare(DAY, {}, [], Path(folder), {})
+
+    def test_reused_source_gets_one_correction_then_new_sources_are_reviewed(self):
+        first = plan()
+        second = copy.deepcopy(first)
+        second['dish'] = '다른 테스트 요리'
+        third = copy.deepcopy(first)
+        third.update(dish='새 출처 요리', sources=['https://example.org/new-a', 'https://example.net/new-b'])
+        third['heating']['source'] = third['sources'][0]
+        failure = {'status': 'FAIL', 'issues': [{'code': 'AMOUNT_MISMATCH'}]}
+        seen = []
+        def fake_checked(plan_, recent, day, folder, label):
+            seen.append((plan_['dish'], label))
+            return {'dish': plan_['dish']}, {'status': 'PASS', 'issues': []}
+        rejected = []
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                a, 'openai_text', side_effect=list(map(json.dumps, (first, failure, second, third)))):
+            real = a.checked
+            def checked(plan_, recent, day, folder_, label):
+                if label == 'first':
+                    return real(plan_, recent, day, folder_, label)
+                return fake_checked(plan_, recent, day, folder_, label)
+            with patch.object(a, 'checked', side_effect=checked):
+                episode = a.prepare(DAY, {}, rejected, Path(folder), {})
+        self.assertEqual(episode['dish'], '새 출처 요리')
+        self.assertEqual(seen, [('새 출처 요리', 'revised')])
+        self.assertIn('다른 테스트 요리', rejected)
 
     def test_generic_appliance_and_recipe_term_not_a_brand(self):
         self.assertIn('generic appliance and ingredient terms', e.REVIEW_PROMPT)
