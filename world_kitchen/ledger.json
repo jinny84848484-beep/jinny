@@ -86,5 +86,11 @@
     "rejected_dishes": [
       "Eggy fried rice"
     ]
+  },
+  "2026-12-10": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261210",
+    "started_at": "2026-12-09T20:46:24.740441+09:00"
   }
 }
