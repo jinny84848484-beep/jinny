@@ -31,8 +31,36 @@ def backup_release_date(value, now, environment):
     return manual_release_date(value, now, environment, earliest=EARLIEST, latest=LATEST)
 
 
-def decision(snapshot, channel, now, target, *, workflow_run_id=None):
-    """Return a fixed state. A listed run can veto, not prove a reservation."""
+GATE_RE = re.compile(r'Reservation gate: (ojirap|kitchen) \| KST release: ([0-9]{4}-[0-9]{2}-[0-9]{2}) '
+                     r'\| (verified|not_verified) \| ([a-z_]+)')
+
+
+def closed_for_earlier_day(messages, channel, target):
+    """True only if a run's own gate notes say it closed for an earlier release day.
+
+    A late native run for yesterday's slot stops with prior_day_window_closed
+    before production. Any other, missing or mixed evidence keeps the veto.
+    """
+    gates = [GATE_RE.fullmatch(str(m).strip()) for m in messages if 'Reservation gate:' in str(m)]
+    if not gates or any(g is None for g in gates):
+        return False
+    for g in gates:
+        if g.group(1) != channel or g.group(3) != 'not_verified' or g.group(4) != 'prior_day_window_closed':
+            return False
+        try:
+            if date.fromisoformat(g.group(2)) >= target:
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+def decision(snapshot, channel, now, target, *, workflow_run_id=None, closed_runs=frozenset()):
+    """Return a fixed state. A listed run can veto, not prove a reservation.
+
+    closed_runs: ids of completed native runs proven (by their gate notes) to
+    have stopped for an earlier release day; only those stop vetoing.
+    """
     if not isinstance(target, date) or isinstance(target, datetime) or now.tzinfo is None or now.utcoffset() is None:
         raise ValueError('Explicit release date and aware clock required')
     now = now.astimezone(SEOUL)
@@ -65,7 +93,7 @@ def decision(snapshot, channel, now, target, *, workflow_run_id=None):
             if row['event'] != 'workflow_dispatch' or row['status'] not in ACTIVE:
                 raise ValueError('Backup run identity mismatch')
         elif not (row['event'] == 'schedule' and row['status'] == 'completed'
-                  and born.time() < CHANNELS[channel][2][0]):
+                  and (born.time() < CHANNELS[channel][2][0] or rid in closed_runs)):
             # A completed automatic run created before the first scheduled
             # slot cannot cover tomorrow. An active or manual run still vetoes.
             candidates.append(row)
@@ -106,6 +134,42 @@ def github_request(workflow, token, *, created_since=None, target=None):
         return json.loads(payload)
 
 
+def api_get(path, token):
+    headers = {'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    with build_opener(NoRedirect).open(Request(f'https://api.github.com/repos/{REPO}/' + path,
+                                               headers=headers), timeout=20) as res:
+        payload = res.read(MAX_BYTES + 1)
+    if len(payload) > MAX_BYTES:
+        raise ValueError('Actions response too large')
+    return json.loads(payload)
+
+
+def run_annotations(run_id, token):
+    jobs = api_get(f'actions/runs/{int(run_id)}/jobs?per_page=20', token)
+    out = []
+    for job in jobs.get('jobs', []):
+        notes = api_get(f'check-runs/{int(job["id"])}/annotations?per_page=50', token)
+        out += [n.get('message', '') for n in notes if isinstance(n, dict)]
+    return out
+
+
+def find_closed_runs(snapshot, channel, target, token):
+    """Ids of completed native runs that closed for an earlier day. Errors exclude nothing."""
+    found = set()
+    for row in (snapshot or {}).get('workflow_runs') or []:
+        if not (isinstance(row, dict) and row.get('event') == 'schedule' and row.get('status') == 'completed'
+                and type(row.get('id')) is int):
+            continue
+        try:
+            if closed_for_earlier_day(run_annotations(row['id'], token), channel, target):
+                found.add(row['id'])
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return frozenset(found)
+
+
 def list_today(channel, token, now):
     since = now.astimezone(SEOUL).replace(hour=0, minute=0, second=0, microsecond=0)
     return github_request(channel, token, created_since=since.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'))
@@ -120,7 +184,8 @@ def runner_gate(channel, release_date, now, environment):
         raise ReleaseSlotUnavailable('Backup runner identity or read credential unavailable')
     try:
         snapshot = list_today(channel, token, now)
-        status = decision(snapshot, channel, now, target, workflow_run_id=int(rid))
+        status = decision(snapshot, channel, now, target, workflow_run_id=int(rid),
+                          closed_runs=find_closed_runs(snapshot, channel, target, token))
     except (OSError, ValueError, TypeError):
         raise ReleaseSlotUnavailable('Backup could not verify Actions inventory') from None
     if status != 'dispatch_allowed':
@@ -136,7 +201,8 @@ def run_external(channel, target, state_dir, *, execute=False, now=None, token=N
     """
     now = now or datetime.now(SEOUL)
     snapshot = list_today(channel, token, now)
-    status = decision(snapshot, channel, now, target)
+    status = decision(snapshot, channel, now, target,
+                      closed_runs=find_closed_runs(snapshot, channel, target, token))
     if status != 'dispatch_allowed' or not execute:
         return status
     if not token:
@@ -155,7 +221,9 @@ def run_external(channel, target, state_dir, *, execute=False, now=None, token=N
     # Re-read with a fresh clock immediately before POST. Keep claim on isolation,
     # any ambiguous transport result or changed state. No second POST.
     observed_at = datetime.now(SEOUL)
-    status = decision(list_today(channel, token, observed_at), channel, observed_at, target)
+    again = list_today(channel, token, observed_at)
+    status = decision(again, channel, observed_at, target,
+                      closed_runs=find_closed_runs(again, channel, target, token))
     if status != 'dispatch_allowed':
         return status
     return 'dispatch_accepted' if github_request(channel, token, target=target) else 'dispatch_unverified'

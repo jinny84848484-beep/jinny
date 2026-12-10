@@ -28,6 +28,46 @@ def snap(*rows):
 
 
 class StartBackup(TestCase):
+    def setUp(self):
+        notes = patch.object(b, 'run_annotations', return_value=[])
+        notes.start()
+        self.addCleanup(notes.stop)
+
+    def test_late_native_run_closed_for_earlier_day_no_longer_blocks(self):
+        # 12/10 10:30: a 12/09 slot arrived late and closed for 12/10 release.
+        late = run(101, event='schedule', status='completed', at=NOW - timedelta(minutes=5))
+        gate = 'Reservation gate: ojirap | KST release: 2026-12-09 | not_verified | prior_day_window_closed'
+        with patch.object(b, 'list_today', return_value=snap(run(), late)), \
+             patch.object(b, 'run_annotations', return_value=['Process completed with exit code 78.', gate]):
+            self.assertEqual(b.runner_gate('ojirap', DAY.isoformat(), NOW, ENV), DAY)
+        self.assertEqual(b.decision(snap(late), 'ojirap', NOW, DAY, closed_runs={101}), 'dispatch_allowed')
+
+    def test_closed_evidence_must_be_exact_earlier_day_and_same_channel(self):
+        base = 'Reservation gate: {c} | KST release: {d} | {s} | {o}'
+        ok = dict(c='ojirap', d='2026-12-09', s='not_verified', o='prior_day_window_closed')
+        self.assertTrue(b.closed_for_earlier_day([base.format(**ok)], 'ojirap', DAY))
+        for change in (dict(d='2026-12-10'), dict(d='2026-12-11'), dict(c='kitchen'), dict(s='verified'),
+                       dict(o='editorial_review_failed'), dict(o='unknown')):
+            with self.subTest(change=change):
+                self.assertFalse(b.closed_for_earlier_day([base.format(**{**ok, **change})], 'ojirap', DAY))
+        self.assertFalse(b.closed_for_earlier_day([], 'ojirap', DAY))
+        self.assertFalse(b.closed_for_earlier_day(['Reservation gate: garbage'], 'ojirap', DAY))
+        mixed = [base.format(**ok), base.format(**{**ok, 'd': '2026-12-10', 'o': 'nothing_publishable'})]
+        self.assertFalse(b.closed_for_earlier_day(mixed, 'ojirap', DAY))
+
+    def test_closed_lookup_errors_or_active_runs_keep_veto(self):
+        late = run(101, event='schedule', status='completed', at=NOW - timedelta(minutes=5))
+        live = run(102, event='schedule', status='in_progress', at=NOW - timedelta(minutes=5))
+        manual = run(103, event='workflow_dispatch', status='completed', at=NOW - timedelta(minutes=5))
+        gate = 'Reservation gate: ojirap | KST release: 2026-12-09 | not_verified | prior_day_window_closed'
+        with patch.object(b, 'run_annotations', side_effect=OSError):
+            self.assertEqual(b.find_closed_runs(snap(late), 'ojirap', DAY, 'fixture'), frozenset())
+        with patch.object(b, 'run_annotations', return_value=[gate]) as notes:
+            self.assertEqual(b.find_closed_runs(snap(late, live, manual), 'ojirap', DAY, 'fixture'), {101})
+            notes.assert_called_once_with(101, 'fixture')
+        self.assertEqual(b.decision(snap(live), 'ojirap', NOW, DAY, closed_runs={102}), 'another_run_exists')
+        self.assertEqual(b.decision(snap(manual), 'ojirap', NOW, DAY, closed_runs={103}), 'another_run_exists')
+
     def test_dates_and_windows_are_strict(self):
         for channel in b.CHANNELS:
             for value in (NOW - timedelta(hours=1), NOW.replace(hour=21, minute=41), NOW+timedelta(days=1)):
