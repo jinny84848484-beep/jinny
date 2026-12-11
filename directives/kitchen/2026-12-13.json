@@ -1,0 +1,18 @@
+{
+  "day": "2026-12-13",
+  "dish": "감바스 알 아히요 (langostinos al ajillo)",
+  "country": "Spain",
+  "appliance": "stovetop",
+  "sources": [
+    "https://www.directoalpaladar.com/recetas-de-pescados-y-mariscos/receta-langostinos-al-ajillo-picoteo-irresistible-facil",
+    "https://www.airedesantafe.com.ar/recetas/gambas-al-ajillo-la-receta-espanola-facil-y-rapida-solo-4-ingredientes-n642565"
+  ],
+  "stovetop_source": "https://www.directoalpaladar.com/recetas-de-pescados-y-mariscos/receta-langostinos-al-ajillo-picoteo-irresistible-facil",
+  "notes": [
+    "1차 출처는 2인분: 새우(langostinos) 14마리, 마늘 3쪽, 엑스트라버진 올리브유 5밥숟가락, 소금 약간 — 분량 그대로 사용",
+    "1차 출처가 스페인 전통 요리라고 명시(origin=Spain)",
+    "조리: 얇게 썬 마늘을 찬 기름 5숟가락과 함께 중간 크기 팬에 넣고 중불, 마늘이 노릇해지기 시작하면 새우 투입, 새우가 하얗게 변하면 완성",
+    "단계별 숫자 시간이 출처에 없음: seconds=0, 색 변화 큐 사용; 새우는 속까지 완전히 익혀요",
+    "두 번째 출처는 스페인 요리·중불 확인용"
+  ]
+}
