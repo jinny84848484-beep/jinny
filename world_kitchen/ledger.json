@@ -107,5 +107,11 @@
     "rejected_dishes": [
       "Courgette, ricotta and mint frittata"
     ]
+  },
+  "2026-12-11": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261211",
+    "started_at": "2026-12-11T14:22:14.488572+09:00"
   }
 }
