@@ -27,6 +27,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .episode import Hold, PLAN_PROMPT, REPLAN_PROMPT, REVIEW_PROMPT, REVISE_PROMPT, build_episode, make_logo, narrate, parse_json, publish_time, verify_source_heat
+from . import directive as kitchen_directive
 from .ledger import code_for, gh_headers, read_ledger, recent_dishes, write_ledger
 from .pipeline import TEMPLATE, render
 from narration_budget import NarrationDeferred, configured_cap, included_balance, reserved_speech, reserve_hosted
@@ -138,6 +139,7 @@ def prepare(day, ledger, rejected, folder, tracking):
     recent.extend(dish for dish in rejected if dish not in recent)
     initial_request = ('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
                        + ('\nTreat translated names and spelling variants as the same dish.' if recent else ''))
+    initial_request += kitchen_directive.plan_clause(kitchen_directive.load(day), recent)
     raw_plan = openai_text(initial_request, PLAN_PROMPT, search=True)
     replan = False
     rejected_heat_url = None
