@@ -11867,6 +11867,13 @@
       "completed_at": "2026-12-11T13:28:30.543374+09:00",
       "retry_hold": false,
       "active_stage": "editorial_review_1",
+      "last_failure": {
+        "stage": "ledger",
+        "cause": "unknown",
+        "message": "Unexpected failure; reconcile before a retry",
+        "at": "2026-12-11T04:28:33Z",
+        "exit_code": 47
+      },
       "checkpoints": {
         "research": {
           "status": "completed",
