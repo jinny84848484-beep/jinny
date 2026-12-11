@@ -99,13 +99,15 @@
     ]
   },
   "2026-12-12": {
-    "status": "planning",
+    "status": "held",
     "attempts": 2,
     "code": "WK-20261212",
     "started_at": "2026-12-11T14:48:17.279077+09:00",
     "rejected_dishes": [
-      "Courgette, ricotta and mint frittata"
-    ]
+      "Courgette, ricotta and mint frittata",
+      "Takikomi Gohan"
+    ],
+    "reason": "independent review after one revision: RICE_COOKER_MODE_MISMATCH, SOURCE_STEP_OMISSION, SERVINGS_MISMATCH"
   },
   "2026-12-11": {
     "status": "held",
