@@ -99,11 +99,10 @@
     ]
   },
   "2026-12-12": {
-    "status": "held",
-    "attempts": 1,
+    "status": "planning",
+    "attempts": 2,
     "code": "WK-20261212",
-    "started_at": "2026-12-11T12:22:04.690286+09:00",
-    "reason": "independent review after one revision: MISMATCH_QUANTITY_SERVINGS, MISSING_SOURCE_TIME",
+    "started_at": "2026-12-11T14:48:17.279077+09:00",
     "rejected_dishes": [
       "Courgette, ricotta and mint frittata"
     ]
