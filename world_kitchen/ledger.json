@@ -97,5 +97,11 @@
       "치킨 퀘사디야",
       "Chilli corn & spring onion quesadilla"
     ]
+  },
+  "2026-12-12": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261212",
+    "started_at": "2026-12-11T12:22:04.690286+09:00"
   }
 }
