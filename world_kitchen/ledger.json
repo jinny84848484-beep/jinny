@@ -109,11 +109,10 @@
     ]
   },
   "2026-12-11": {
-    "status": "held",
-    "attempts": 1,
+    "status": "planning",
+    "attempts": 2,
     "code": "WK-20261211",
-    "started_at": "2026-12-11T14:22:14.488572+09:00",
-    "reason": "guard: kitchen_stovetop_source",
+    "started_at": "2026-12-11T14:29:17.447142+09:00",
     "rejected_dishes": [
       "고구마 샬롯 퀘사디야"
     ]
