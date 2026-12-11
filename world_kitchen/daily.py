@@ -55,6 +55,10 @@ PRIOR_DAY_CRONS = {'23 0 * * *': (9, 23), '7 3 * * *': (12, 7), '7 7 * * *': (16
                    '7 10 * * *': (19, 7), '7 12 * * *': (21, 7)}
 # Leave the maximum workflow runtime (40 min) plus a buffer before midnight.
 PRIOR_DAY_LAST_START = (23, 10)
+# CEO order 2026-12-10: GitHub delivered schedules 10-13 hours late, so evening runs
+# landed after midnight and were discarded. The production day now follows the KST
+# clock, and an overnight run may still prepare the same day's 19:00 release.
+LATE_CUTOFF = (7, 20)
 DONE = {'scheduled', 'found_existing'}
 QUOTA_BLOCK = 'blocked_provider_quota'
 QUOTA_BLOCK_MESSAGE = ALARM + 'OpenAI reported insufficient_quota; automatic replay blocked'
@@ -286,19 +290,24 @@ def scheduled_run_day():
     return slot.date()
 
 
+def clock_owner_day(now):
+    """KST production day of a run: before 07:20 a run still belongs to yesterday's work."""
+    now = now.astimezone(KST)
+    return now.date() if now.time() >= time(*LATE_CUTOFF) else now.date() - timedelta(days=1)
+
+
 def run_schedule_tomorrow(now=None):
-    try:
-        owner_day = scheduled_run_day()
-    except (RuntimeError, ValueError):
-        print('shorts_result channel=kitchen release_date=unknown outcome=slot_unidentified', flush=True)
-        raise
-    return run_dated_window(owner_day, now)
+    now = (now or datetime.now(KST)).astimezone(KST)
+    return run_dated_window(clock_owner_day(now), now)
 
 
 def run_dated_window(owner_day, now=None):
     now = (now or datetime.now(KST)).astimezone(KST)
     target = owner_day + timedelta(days=1)
-    if now.date() != owner_day or now.time() > time(*PRIOR_DAY_LAST_START):
+    overnight = now.date() == target and now.time() < time(*LATE_CUTOFF)
+    if overnight:
+        result = run(now, target_date=target)
+    elif now.date() != owner_day or now.time() > time(*PRIOR_DAY_LAST_START):
         result = 'prior_day_window_closed'
     elif now.time() < time(*PRIOR_DAY_FIRST_START):
         result = 'before_window'
@@ -341,11 +350,11 @@ def remember_existing(ledger, sha, day, record, video_id, token, code, expected_
 def run(now=None, *, target_date=None):
     now = now or datetime.now(KST)
     prior_day = target_date is not None
-    if prior_day and target_date != now.date() + timedelta(days=1):
+    overnight = prior_day and target_date == now.date() and now.time() < time(*LATE_CUTOFF)
+    if prior_day and target_date != now.date() + timedelta(days=1) and not overnight:
         raise RuntimeError('World Kitchen target must be the next KST date')
     day = (target_date or now.date()).isoformat()
-    expected_reservation = (now + timedelta(days=1)).replace(
-        hour=19, minute=0, second=0, microsecond=0) if prior_day else None
+    expected_reservation = datetime.combine(target_date, time(19), KST) if prior_day else None
     ledger, sha = read_ledger()
     record = ledger.get(day, {})
     if record.get('status') in DONE:
