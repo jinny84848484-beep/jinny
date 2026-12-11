@@ -56,7 +56,10 @@ class ReservationGate(unittest.TestCase):
             out = StringIO()
             with redirect_stdout(out):
                 self.assertEqual(check_result("ojirap", path, now=datetime(2026, 12, 8, 23, 59, 59, tzinfo=SEOUL)), 0)
-                self.assertEqual(check_result("ojirap", path, now=datetime(2026, 12, 9, 0, 0, tzinfo=SEOUL)), 78)
+                # 2026-12-10: overnight runs may reserve the same morning's 08:00 slot.
+                self.assertEqual(check_result("ojirap", path, now=datetime(2026, 12, 9, 0, 0, tzinfo=SEOUL)), 0)
+                self.assertEqual(check_result("ojirap", path, now=datetime(2026, 12, 9, 8, 0, tzinfo=SEOUL)), 78)
+                self.assertEqual(check_result("kitchen", Path(directory) / "missing", now=datetime(2026, 12, 9, 0, 0, tzinfo=SEOUL)), 78)
             self.assertIn("reservation_outside_prior_day", out.getvalue())
             self.assertEqual(path.read_text(), source)
 

@@ -88,8 +88,12 @@ class QueueTests(unittest.TestCase):
     def test_noon_primary_remains_usable_after_nine_hour_delay(self):
         self.probe('7 3 * * *','2026-12-06T12:20:00Z',dt.datetime(2026,12,6,21,27,tzinfo=kitchen.KST),'scheduled')
 
-    def test_evening_backup_never_starts_paid_work_after_midnight(self):
-        self.probe('7 12 * * *','2026-12-06T20:00:00Z',dt.datetime(2026,12,7,5,2,tzinfo=kitchen.KST),'prior_day_window_closed')
+    def test_delayed_evening_backup_still_prepares_same_day_release_overnight(self):
+        # 2026-12-10: GitHub delayed schedules 10-13 hours; overnight runs now still count.
+        self.probe('7 12 * * *','2026-12-06T20:00:00Z',dt.datetime(2026,12,7,5,2,tzinfo=kitchen.KST),'scheduled')
+
+    def test_after_late_cutoff_never_starts_paid_work_before_window(self):
+        self.probe('7 12 * * *','2026-12-06T22:30:00Z',dt.datetime(2026,12,7,7,30,tzinfo=kitchen.KST),'before_window')
 
     def test_same_date_but_after_hard_cutoff_never_starts_paid_work(self):
         self.probe('7 3 * * *','2026-12-06T13:55:00Z',dt.datetime(2026,12,6,23,11,tzinfo=kitchen.KST),'prior_day_window_closed')

@@ -69,33 +69,14 @@ class ScheduledDelivery(unittest.TestCase):
                     oj.upload(self.folder,self.job,'fixture',publish_at=at)
                 init.assert_not_called()
 
-    def test_fresh_and_crossed_midnight_slots_use_originating_kst_date(self):
-        env={'GITHUB_EVENT_NAME':'schedule','GITHUB_RUN_ID':'123','GITHUB_REPOSITORY':'owner/repo',
-             'GITHUB_TOKEN':'fixture','OJIRAP_SCHEDULE':'3 12 * * *','PUBLIC_UPLOADS_ENABLED':'true'}
-        payload={'id':123,'event':'schedule','head_branch':'main','created_at':'2026-11-29T16:00:00Z'}
-        # Runner next afternoon, created just after midnight KST, prior event was 21:03 the day before.
-        now=self.previous+dt.timedelta(days=1)
-        with patch.dict(oj.os.environ,env), patch.object(oj,'http',return_value=payload), \
-             patch.object(oj.p,'now',return_value=now), patch.object(oj,'journal_get') as get:
-            self.assertEqual(oj.ojirap_schedule_owner_day(now), self.previous.date())
-            oj.produce(schedule_tomorrow=True)
-            get.assert_not_called()
-        payload['created_at']='2026-11-29T12:04:00Z'
-        with patch.dict(oj.os.environ,env), patch.object(oj,'http',return_value=payload):
-            self.assertEqual(oj.ojirap_schedule_owner_day(self.previous.replace(hour=22)),self.previous.date())
+    def test_production_day_follows_the_kst_clock_with_overnight_grace(self):
+        # 2026-12-10: delayed GitHub schedules are judged by the runner clock, not the slot.
+        self.assertEqual(oj.ojirap_clock_owner_day(self.previous), self.previous.date())
+        self.assertEqual(oj.ojirap_clock_owner_day(self.release.replace(hour=3)), self.previous.date())
+        self.assertEqual(oj.ojirap_clock_owner_day(self.release.replace(hour=7, minute=20)), self.release.date())
 
-    def test_bad_schedule_identity_blocks_before_ledger_open(self):
-        env={'GITHUB_EVENT_NAME':'schedule','GITHUB_RUN_ID':'123','GITHUB_REPOSITORY':'owner/repo',
-             'GITHUB_TOKEN':'fixture','OJIRAP_SCHEDULE':'3 12 * * *','PUBLIC_UPLOADS_ENABLED':'true'}
-        payload={'id':123,'event':'workflow_dispatch','head_branch':'main','created_at':'2026-11-29T12:04:00Z'}
-        with patch.dict(oj.os.environ,env), patch.object(oj,'http',return_value=payload), \
-             patch.object(oj.p,'now',return_value=self.previous.replace(hour=22)), patch.object(oj,'journal_get') as get:
-            with self.assertRaisesRegex(RuntimeError,'identity mismatch'):
-                oj.produce(schedule_tomorrow=True)
-            get.assert_not_called()
-
-    def test_after_midnight_never_creates_upload_even_before_publication(self):
-        now=self.release.replace(hour=0)
+    def test_after_late_cutoff_never_creates_upload_even_before_publication(self):
+        now=self.release.replace(hour=7,minute=20)
         with patch.object(oj.p,'now',return_value=now), patch.object(oj.urllib.request,'urlopen') as init:
             with self.assertRaisesRegex(RuntimeError,'Prior-day reservation window closed'):
                 oj.upload(self.folder,self.job,'fixture',publish_at=self.release)
@@ -109,8 +90,8 @@ class ScheduledDelivery(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'no longer matches YouTube'):
                 oj.verify_completed_ojirap_batch(record,self.day)
 
-    def test_late_cron_before_13_never_opens_batch(self):
-        now=self.previous.replace(hour=0)
+    def test_late_cron_before_window_never_opens_batch(self):
+        now=self.previous.replace(hour=8)
         with patch.dict(oj.os.environ,{'PUBLIC_UPLOADS_ENABLED':'true'}), \
              patch.object(oj.p,'now',return_value=now), patch.object(oj,'journal_get') as get:
             oj.produce(schedule_tomorrow=True)

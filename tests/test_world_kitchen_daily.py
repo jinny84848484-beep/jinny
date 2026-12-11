@@ -132,14 +132,15 @@ class PriorDayAnchor(unittest.TestCase):
     def test_target_rolls_month_without_rolling_delayed_workflow(self):
         owner_day = date(2026,11,30)
         soon = datetime(2026,11,30,21,20,tzinfo=a.KST)
-        delayed = soon + timedelta(hours=4)
-        with patch.object(a,'scheduled_run_day',return_value=owner_day), \
-             patch.object(a,'run',return_value='scheduled') as produce, redirect_stdout(io.StringIO()):
+        delayed = soon + timedelta(hours=4)  # 12/1 01:20, overnight grace for the 12/1 release
+        with patch.object(a,'run',return_value='scheduled') as produce, redirect_stdout(io.StringIO()):
             self.assertEqual(a.run_schedule_tomorrow(soon), 'scheduled')
-            produce.assert_called_once_with(soon, target_date=date(2026,12,1))
-            for stale in (soon.replace(hour=23,minute=11), delayed, delayed+timedelta(days=1)):
-                self.assertEqual(a.run_schedule_tomorrow(stale), 'prior_day_window_closed')
-            self.assertEqual(produce.call_count, 1)
+            self.assertEqual(a.run_schedule_tomorrow(delayed), 'scheduled')
+            self.assertEqual(produce.call_args_list[0].kwargs['target_date'], date(2026,12,1))
+            self.assertEqual(produce.call_args_list[1].kwargs['target_date'], date(2026,12,1))
+            self.assertEqual(a.run_schedule_tomorrow(soon.replace(hour=23,minute=11)), 'prior_day_window_closed')
+            self.assertEqual(a.run_schedule_tomorrow(datetime(2026,12,1,7,30,tzinfo=a.KST)), 'before_window')
+            self.assertEqual(produce.call_count, 2)
 
     def test_cli_modes_remain_separate(self):
         with patch.object(a,'run',return_value='manual') as manual, \
