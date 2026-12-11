@@ -62,7 +62,11 @@ def check_result(channel, path, *, summary=None, now=None):
     target, outcome = result or ("unknown", "missing_or_invalid_evidence")
     if outcome in VERIFIED:
         at = (now or datetime.now(SEOUL)).astimezone(SEOUL)
-        if target != (at.date() + timedelta(days=1)).isoformat():
+        # 2026-12-10: an overnight run may reserve the same morning's 08:00 slot.
+        on_time = {(at.date() + timedelta(days=1)).isoformat()}
+        if at.hour < 8:
+            on_time.add(at.date().isoformat())
+        if target not in on_time:
             # Do not undo the native booking: just reject it as on-time evidence.
             outcome = "reservation_outside_prior_day"
     verified = result is not None and target != "unknown" and outcome in VERIFIED

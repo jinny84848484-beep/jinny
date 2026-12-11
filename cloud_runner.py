@@ -875,6 +875,12 @@ OJIRAP_PRIOR_DAY_CRONS = {
 }
 OJIRAP_PRIOR_DAY_FIRST_START = dt.time(9)
 OJIRAP_PRIOR_DAY_LAST_START = dt.time(23, 10)
+# CEO order 2026-12-10: GitHub delivered scheduled runs 10-13 hours late, so every
+# evening backup landed after midnight and was discarded as 'window closed'
+# (12/6-12/9 never opened a batch). The production day is now taken from the
+# runner's KST clock and stays open overnight until 07:20 of the release day,
+# which still leaves time to render and reserve the 08:00 KST slot.
+OJIRAP_LATE_CUTOFF = dt.time(7, 20)
 OJIRAP_PRIOR_DAY_OUTCOMES = frozenset({
     'before_window', 'prior_day_window_closed', 'slot_unidentified',
     'reserved_existing', 'owner_viewpoint_pending', 'draft_preview_only',
@@ -918,8 +924,16 @@ def ojirap_schedule_owner_day(now):
     return slot.date()
 
 
+def ojirap_clock_owner_day(now):
+    """KST production day of a run: before 07:20 a run still belongs to yesterday's work."""
+    now = now.astimezone(SEOUL)
+    return now.date() if now.time() >= OJIRAP_LATE_CUTOFF else now.date() - dt.timedelta(days=1)
+
+
 def prior_day_open(publish_at, now):
-    return now.astimezone(SEOUL).date() + dt.timedelta(days=1) == publish_at.astimezone(SEOUL).date()
+    now, release = now.astimezone(SEOUL), publish_at.astimezone(SEOUL).date()
+    return (now.date() + dt.timedelta(days=1) == release
+            or (now.date() == release and now.time() < OJIRAP_LATE_CUTOFF))
 
 
 def morning_release(day):
@@ -1134,15 +1148,8 @@ def produce(*, expected_day=None, schedule_tomorrow=False, validated_backup=Fals
     owner_day=now.date()
     if schedule_tomorrow:
         now=now.astimezone(SEOUL)
-        try:
-            owner_day=(ojirap_schedule_owner_day(now) if os.environ.get('GITHUB_EVENT_NAME')=='schedule'
-                       else now.date())
-        except (RuntimeError, ValueError):
-            ojirap_schedule_summary(None, 'slot_unidentified')
-            raise
-        if now.date()!=owner_day or now.time()>OJIRAP_PRIOR_DAY_LAST_START:
-            return ojirap_schedule_summary(owner_day, 'prior_day_window_closed')
-        if now.time()<OJIRAP_PRIOR_DAY_FIRST_START:
+        owner_day=ojirap_clock_owner_day(now)
+        if now.date()==owner_day and now.time()<OJIRAP_PRIOR_DAY_FIRST_START:
             return ojirap_schedule_summary(owner_day, 'before_window')
     day=(owner_day+dt.timedelta(days=int(schedule_tomorrow))).isoformat()
     if expected_day is not None and day != expected_day:
@@ -1180,7 +1187,7 @@ def produce(*, expected_day=None, schedule_tomorrow=False, validated_backup=Fals
     if str(record.get('status','')).startswith('operator_'):raise RuntimeError('Operator preview/final QA hold requires explicit reconciliation')
     if record.get('status') in {'research_submitted','draft_submitted','narration_correction_submitted','editorial_review_submitted','tts_submitted','rendered','upload_submitted','staged_waiting','staged_review_submitted'} or any(v.get('status')=='submitted' for v in record.get('checkpoints',{}).values()):raise RuntimeError('Interrupted external request: reconcile journal before retrying')
     assert_no_unresolved_additional(ledger)
-    if not record and now.hour < 5:
+    if not record and now.hour < 5 and not schedule_tomorrow:
         print('Ojirap: before 05:00 KST; no new Daily Shorts batch opened for '+day,flush=True)
         return
     last_failure = None
