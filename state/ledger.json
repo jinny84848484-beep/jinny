@@ -11861,7 +11861,7 @@
     },
     "2026-12-12": {
       "private_editorial_v1": true,
-      "status": "upload_submitted",
+      "status": "scheduled",
       "scheduled_for": "2026-12-11T23:00:00Z",
       "created_at": "2026-12-11T13:27:16.455376+09:00",
       "retry_hold": false,
@@ -11922,6 +11922,28 @@
           "usable": true
         }
       },
+      "scheduled_uploads": [
+        {
+          "private_editorial_v1": true,
+          "video_id": "LRlthCtNH4c",
+          "channel": "ojirap",
+          "url": "https://www.youtube.com/shorts/LRlthCtNH4c",
+          "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
+          "at": "2026-12-11T13:28:28.832171+09:00",
+          "scheduled_for": "2026-12-11T23:00:00Z",
+          "reservation_verified_at": "2026-12-11T13:28:28.832208+09:00",
+          "topic_key": "sha256-d208c5e84f3e0023b82960444fcf9530647547a81e83c43c01d9aaaf30070bf0",
+          "job_id": "sha256-16ec182c10d3055363e2f06cd9736b7602df5deed4fdd0244476e3bcc1f666c7",
+          "upload_content": {
+            "video_sha256": "5a7a9ad066843305719cc992145927a6bbdc180eec6542925ee5fbdb528b956f",
+            "opening_key": "6777862f0460abbcfc2b252dd98b0ce4b64df258508d7db39ce9fdac2a215ade",
+            "day": "2026-12-12",
+            "channel_id": "UCZj1FlWDcoiEQNLfpwc5qtw",
+            "opening_scheme": "opening-rgb64x114-2fps-3s-v1"
+          },
+          "category": "business"
+        }
+      ],
       "editorial_exclusions_count": 1
     }
   },
