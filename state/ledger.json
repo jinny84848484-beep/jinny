@@ -11861,7 +11861,7 @@
     },
     "2026-12-12": {
       "private_editorial_v1": true,
-      "status": "editorial_review_0_submitted",
+      "status": "editorial_review_0_completed",
       "scheduled_for": "2026-12-11T23:00:00Z",
       "active_stage": "editorial_review_0",
       "checkpoints": {
@@ -11902,10 +11902,13 @@
           "usable": true
         },
         "editorial_review_0": {
-          "status": "submitted",
+          "status": "completed",
           "request_hash": "166982b0775f02a0a690cd41db393b3da52e501d08aa5757906f0e43bd281625",
+          "sha256": "041487c6326be7537b9492332e9da1844280142556b85f2b1463757742aa0f2e",
           "at": "2026-12-11T13:26:51.778796+09:00",
-          "attempts": 1
+          "completed_at": "2026-12-11T13:27:03.009068+09:00",
+          "attempts": 1,
+          "usable": true
         }
       }
     }
