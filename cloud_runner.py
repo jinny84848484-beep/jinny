@@ -968,12 +968,14 @@ def upload(folder,job,token,*,private_test=False,publish_at=None,channel_comment
         raise RuntimeError('Dongbang news publication retired by owner')
     if graphics_only_ojirap(job, p.read(p.ROOT/'assets/media-library.json',{})):
         raise RuntimeError('Ojirap graphics-only Shorts must not be uploaded')
+    description_label = None
     if not private_test and job.get('channel')=='ojirap':
         day = str(job.get('id', ''))[:10]
         if channel_commentary:
             if publish_at != morning_release(day):
                 raise owner_viewpoint.ViewpointPending('channel_commentary_requires_exact_scheduled_release')
             owner_viewpoint.require_channel_upload(job, day)
+            description_label = '채널 논평'
         else:
             owner_viewpoint.require_upload(job, day)
     metadata=p.read(folder/'upload-metadata.json');path=folder/'short.mp4';size=path.stat().st_size
@@ -987,7 +989,10 @@ def upload(folder,job,token,*,private_test=False,publish_at=None,channel_comment
         if not prior_day_open(publish_at, p.now()):
             raise RuntimeError('Prior-day reservation window closed; no upload')
     visibility='private' if private_test or publish_at is not None else 'public'
-    body={'snippet':{'title':metadata['title'],'description':metadata['description'],'categoryId':CATEGORIES[job['category']],'defaultLanguage':metadata['language']},'status':{'privacyStatus':visibility,'selfDeclaredMadeForKids':False,'containsSyntheticMedia':True}}
+    description = metadata['description']
+    if description_label and description.partition('\n')[0] != description_label:
+        description = f'{description_label}\n\n{description}'
+    body={'snippet':{'title':metadata['title'],'description':description,'categoryId':CATEGORIES[job['category']],'defaultLanguage':metadata['language']},'status':{'privacyStatus':visibility,'selfDeclaredMadeForKids':False,'containsSyntheticMedia':True}}
     if publish_at is not None:body['status']['publishAt']=youtube_time(publish_at)
     req=urllib.request.Request('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Length':str(size),'X-Upload-Content-Type':'video/mp4'},method='POST')
     with urllib.request.urlopen(req,timeout=60) as r:session=r.headers['Location']
@@ -1005,10 +1010,13 @@ def upload(folder,job,token,*,private_test=False,publish_at=None,channel_comment
     if publish_at is not None:
         if read_youtube_time(result.get('status',{}).get('publishAt')) != publish_at:
             raise RuntimeError('YouTube insert schedule did not match requested time; inspect Studio')
-        status=read_scheduled_video(result.get('id'),token,job['channel_id']).get('status',{})
+        confirmed = read_scheduled_video(result.get('id'),token,job['channel_id'])
+        status=confirmed.get('status',{})
         if (status.get('privacyStatus')!='private' or read_youtube_time(status.get('publishAt'))!=publish_at
                 or status.get('uploadStatus') not in {'uploaded', 'processed'}):
             raise RuntimeError('YouTube schedule readback did not match requested time; inspect Studio')
+        if description_label and (confirmed.get('snippet', {}).get('description') or '').partition('\n')[0] != description_label:
+            raise RuntimeError('YouTube channel commentary label missing in readback; inspect Studio')
     return result['id']
 
 
