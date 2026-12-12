@@ -11961,10 +11961,10 @@
       "retry_hold": true,
       "active_stage": "editorial_review_1",
       "last_failure": {
-        "stage": "review",
-        "cause": "editorial_hold",
-        "message": "Editorial review did not pass; batch held for a new draft",
-        "at": "2026-12-12T00:34:19Z",
+        "stage": "ledger",
+        "cause": "unknown",
+        "message": "Unexpected failure; reconcile before a retry",
+        "at": "2026-12-12T02:55:39Z",
         "exit_code": 47
       },
       "checkpoints": {
