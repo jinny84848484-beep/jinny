@@ -11956,9 +11956,9 @@
     },
     "2026-12-13": {
       "private_editorial_v1": true,
-      "status": "research_completed",
+      "status": "draft_submitted",
       "scheduled_for": "2026-12-12T23:00:00Z",
-      "active_stage": "research",
+      "active_stage": "draft",
       "checkpoints": {
         "research": {
           "status": "completed",
@@ -11968,6 +11968,12 @@
           "completed_at": "2026-12-12T09:33:22.262101+09:00",
           "attempts": 1,
           "usable": true
+        },
+        "draft": {
+          "status": "submitted",
+          "request_hash": "6eeff112fe06ea0a8b4839b711ab6fa63f8e019b549ee0744f6fce59cd2589f8",
+          "at": "2026-12-12T09:33:23.802608+09:00",
+          "attempts": 1
         }
       }
     }
