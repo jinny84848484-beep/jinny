@@ -122,11 +122,10 @@
     "reason": "guard: kitchen_stovetop_source"
   },
   "2026-12-13": {
-    "status": "held",
-    "attempts": 1,
+    "status": "planning",
+    "attempts": 2,
     "code": "WK-20261213",
-    "started_at": "2026-12-12T09:24:41.215102+09:00",
-    "reason": "independent review after one revision: BRAND_VISIBLE, INGREDIENT_MISMATCH",
+    "started_at": "2026-12-12T12:18:36.160905+09:00",
     "rejected_dishes": [
       "샥슈카"
     ]
