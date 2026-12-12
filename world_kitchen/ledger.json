@@ -122,12 +122,13 @@
     "reason": "guard: kitchen_stovetop_source"
   },
   "2026-12-13": {
-    "status": "planning",
+    "status": "held",
     "attempts": 2,
     "code": "WK-20261213",
     "started_at": "2026-12-12T12:18:36.160905+09:00",
     "rejected_dishes": [
       "샥슈카"
-    ]
+    ],
+    "reason": "dish repeats a recent episode"
   }
 }
