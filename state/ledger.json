@@ -11960,6 +11960,13 @@
       "scheduled_for": "2026-12-12T23:00:00Z",
       "retry_hold": true,
       "active_stage": "editorial_review_1",
+      "last_failure": {
+        "stage": "review",
+        "cause": "editorial_hold",
+        "message": "Editorial review did not pass; batch held for a new draft",
+        "at": "2026-12-12T00:34:19Z",
+        "exit_code": 47
+      },
       "checkpoints": {
         "research": {
           "status": "completed",
