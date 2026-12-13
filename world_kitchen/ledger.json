@@ -132,12 +132,15 @@
     "reason": "dish repeats a recent episode"
   },
   "2026-12-14": {
-    "status": "planning",
+    "status": "held",
     "attempts": 2,
     "code": "WK-20261214",
     "started_at": "2026-12-13T13:19:36.767264+09:00",
     "rejected_dishes": [
-      "Potato rösti"
-    ]
+      "Potato rösti",
+      "Spanish tortilla",
+      "미가스"
+    ],
+    "reason": "independent review after one revision: SOURCE_MISMATCH_QUANTITY, SOURCE_MISMATCH_STEPS, ATTRIBUTION_UNSUPPORTED"
   }
 }
