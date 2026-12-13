@@ -132,9 +132,13 @@
     "reason": "dish repeats a recent episode"
   },
   "2026-12-14": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261214",
-    "started_at": "2026-12-13T10:58:41.912431+09:00"
+    "started_at": "2026-12-13T10:58:41.912431+09:00",
+    "reason": "independent review after one revision: SOURCE_MISMATCH_INGREDIENTS",
+    "rejected_dishes": [
+      "Potato rösti"
+    ]
   }
 }
