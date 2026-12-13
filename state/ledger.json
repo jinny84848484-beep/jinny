@@ -12016,7 +12016,7 @@
         "stage": "ledger",
         "cause": "unknown",
         "message": "Unexpected failure; reconcile before a retry",
-        "at": "2026-12-13T13:16:54Z",
+        "at": "2026-12-13T19:28:33Z",
         "exit_code": 47
       },
       "checkpoints": {
