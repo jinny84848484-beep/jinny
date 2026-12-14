@@ -144,7 +144,7 @@
     "reason": "independent review after one revision: SOURCE_MISMATCH_QUANTITY, SOURCE_MISMATCH_STEPS, ATTRIBUTION_UNSUPPORTED"
   },
   "2026-12-15": {
-    "status": "upload_submitted",
+    "status": "scheduled",
     "attempts": 2,
     "code": "WK-20261215",
     "started_at": "2026-12-14T12:44:05.881554+09:00",
@@ -163,6 +163,12 @@
       "opening_key": "4163ab8a9001fe7d59526cac5a87e5a698655a8bdc1521636e27ef450f462de7",
       "opening_scheme": "opening-rgb64x114-2fps-3s-v1"
     },
-    "publish_at": "2026-12-15T19:00:00+09:00"
+    "publish_at": "2026-12-15T19:00:00+09:00",
+    "video_id": "O3Uo-AIRzAQ",
+    "url": "https://www.youtube.com/shorts/O3Uo-AIRzAQ",
+    "scheduled_at": "2026-12-14T12:46:12.670332+09:00",
+    "verified_publish_at": "2026-12-15T10:00:00Z",
+    "verified_privacy_status": "private",
+    "verified_upload_status": "uploaded"
   }
 }
