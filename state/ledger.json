@@ -12064,10 +12064,10 @@
       "retry_hold": true,
       "active_stage": "research_repair_2",
       "last_failure": {
-        "stage": "research",
+        "stage": "ledger",
         "cause": "unknown",
         "message": "Unexpected failure; reconcile before a retry",
-        "at": "2026-12-14T01:26:22Z",
+        "at": "2026-12-14T02:30:10Z",
         "exit_code": 47
       },
       "checkpoints": {
