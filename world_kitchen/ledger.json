@@ -144,9 +144,14 @@
     "reason": "independent review after one revision: SOURCE_MISMATCH_QUANTITY, SOURCE_MISMATCH_STEPS, ATTRIBUTION_UNSUPPORTED"
   },
   "2026-12-15": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261215",
-    "started_at": "2026-12-14T10:51:23.646248+09:00"
+    "started_at": "2026-12-14T10:51:23.646248+09:00",
+    "reason": "guard: kitchen_stovetop_source",
+    "rejected_dishes": [
+      "Tuna melt",
+      "Brik"
+    ]
   }
 }
