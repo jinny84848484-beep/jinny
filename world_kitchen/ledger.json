@@ -142,5 +142,11 @@
       "미가스"
     ],
     "reason": "independent review after one revision: SOURCE_MISMATCH_QUANTITY, SOURCE_MISMATCH_STEPS, ATTRIBUTION_UNSUPPORTED"
+  },
+  "2026-12-15": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261215",
+    "started_at": "2026-12-14T10:51:23.646248+09:00"
   }
 }
