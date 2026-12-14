@@ -144,13 +144,25 @@
     "reason": "independent review after one revision: SOURCE_MISMATCH_QUANTITY, SOURCE_MISMATCH_STEPS, ATTRIBUTION_UNSUPPORTED"
   },
   "2026-12-15": {
-    "status": "planning",
+    "status": "upload_submitted",
     "attempts": 2,
     "code": "WK-20261215",
     "started_at": "2026-12-14T12:44:05.881554+09:00",
     "rejected_dishes": [
       "Tuna melt",
       "Brik"
-    ]
+    ],
+    "dish": "Pan boxty",
+    "title": "감자 두 개로 끝, 팬 복스티",
+    "video_sha256": "8fabd2c5ae87578fcdcda0af17fe26e88e3276c25085179a4729e06032d4591e",
+    "upload_content": {
+      "day": "2026-12-15",
+      "channel_id": "UCkuz6ra5_hZ1MSAbFthqDcg",
+      "video_sha256": "8fabd2c5ae87578fcdcda0af17fe26e88e3276c25085179a4729e06032d4591e",
+      "title_key": "65f4b82a2ab3a6e0f0f440c6898f644ee2c196b657369f3981c0f839b94dd671",
+      "opening_key": "4163ab8a9001fe7d59526cac5a87e5a698655a8bdc1521636e27ef450f462de7",
+      "opening_scheme": "opening-rgb64x114-2fps-3s-v1"
+    },
+    "publish_at": "2026-12-15T19:00:00+09:00"
   }
 }
