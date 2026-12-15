@@ -12102,15 +12102,18 @@
     },
     "2026-12-16": {
       "private_editorial_v1": true,
-      "status": "research_submitted",
+      "status": "research_completed",
       "scheduled_for": "2026-12-15T23:00:00Z",
       "active_stage": "research",
       "checkpoints": {
         "research": {
-          "status": "submitted",
+          "status": "completed",
           "request_hash": "e0e3a424c8f66bb01c9f20e059e053c7c64cad66a789b5739e6b3d485d13faa7",
+          "sha256": "27e5f1c99485432138596d562e0bfe835310d9a58bb8c5438871f19eb6ec5627",
           "at": "2026-12-15T12:40:19.901977+09:00",
-          "attempts": 1
+          "completed_at": "2026-12-15T12:41:02.065510+09:00",
+          "attempts": 1,
+          "usable": true
         }
       }
     }
