@@ -12102,8 +12102,8 @@
     },
     "2026-12-16": {
       "private_editorial_v1": true,
-      "status": "research_repair_2_completed",
       "scheduled_for": "2026-12-15T23:00:00Z",
+      "retry_hold": true,
       "active_stage": "research_repair_2",
       "checkpoints": {
         "research": {
