@@ -170,5 +170,11 @@
     "verified_publish_at": "2026-12-15T10:00:00Z",
     "verified_privacy_status": "private",
     "verified_upload_status": "uploaded"
+  },
+  "2026-12-16": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261216",
+    "started_at": "2026-12-15T12:29:15.512595+09:00"
   }
 }
