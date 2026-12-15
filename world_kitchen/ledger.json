@@ -172,12 +172,15 @@
     "verified_upload_status": "uploaded"
   },
   "2026-12-16": {
-    "status": "planning",
+    "status": "held",
     "attempts": 2,
     "code": "WK-20261216",
     "started_at": "2026-12-15T16:36:19.793556+09:00",
     "rejected_dishes": [
-      "Bubble and squeak"
-    ]
+      "Bubble and squeak",
+      "Poutine",
+      "Arepas de harina"
+    ],
+    "reason": "guard: kitchen_stovetop_source"
   }
 }
