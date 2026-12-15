@@ -172,9 +172,13 @@
     "verified_upload_status": "uploaded"
   },
   "2026-12-16": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261216",
-    "started_at": "2026-12-15T12:29:15.512595+09:00"
+    "started_at": "2026-12-15T12:29:15.512595+09:00",
+    "reason": "independent review after one revision: MISMATCH_SOURCE_QUANTITY_STEPS, UNSUPPORTED_STOVETOP_TIMING, MISSING_SOURCE_PAN_TIME",
+    "rejected_dishes": [
+      "Bubble and squeak"
+    ]
   }
 }
