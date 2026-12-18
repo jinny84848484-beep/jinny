@@ -12141,6 +12141,16 @@
           "usable": true
         }
       }
+    },
+    "2026-12-19": {
+      "private_editorial_v1": true,
+      "last_failure": {
+        "stage": "upload",
+        "cause": "unknown",
+        "message": "Unexpected failure; reconcile before a retry",
+        "at": "2026-12-18T05:09:31Z",
+        "exit_code": 47
+      }
     }
   },
   "publications": [
