@@ -204,9 +204,13 @@
     "publish_at": "2026-12-18T19:00:00+09:00"
   },
   "2026-12-19": {
-    "status": "planning",
+    "status": "held",
     "attempts": 1,
     "code": "WK-20261219",
-    "started_at": "2026-12-18T14:40:48.316400+09:00"
+    "started_at": "2026-12-18T14:40:48.316400+09:00",
+    "reason": "independent review after one revision: SOURCE_MISMATCH_INGREDIENT, VISIBLE_BRAND_NAME",
+    "rejected_dishes": [
+      "Croque monsieur"
+    ]
   }
 }
