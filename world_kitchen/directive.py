@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 APPLIANCES = {'microwave', 'rice_cooker', 'stovetop'}
+FALLBACK_REASONS = ('source_unavailable', 'origin_unverified', 'quantity_unverified', 'method_unverified')
 MAX_BYTES = 8000
 
 
@@ -89,7 +90,32 @@ def plan_clause(directive, recent=()):
     if directive['dish'] in recent:
         return ''  # Already tried or rejected: let the normal flow choose.
     return ('\nOWNER DIRECTIVE (issued the previous day; try it FIRST): plan this dish from these exact pages '
-            'if they pass every source test in your rules. Open them; do not assume their content. If the '
-            'pages do not state the origin, quantities and cooking instructions as required, ignore this '
-            'directive and choose another eligible dish as usual.\nDIRECTIVE: '
-            + json.dumps(directive, ensure_ascii=False))
+            'if they pass every source test in your rules. Open them; do not assume their content. For '
+            'this dish, copy the directive dish into the dish field verbatim, use its appliance and cite '
+            'at least two of its listed source pages. Write the viewer-facing title naturally. If these '
+            'pages are unavailable or do not verify the origin, quantities or method, return a fully '
+            'eligible different dish with one extra top-level field owner_directive_failure. Its value '
+            'must be an object containing reason (one of ' + ', '.join(FALLBACK_REASONS) + ') and source '
+            '(the exact listed URL relevant to that result). Return no extra field for a matching plan.'
+            '\nDIRECTIVE: ' + json.dumps(directive, ensure_ascii=False))
+
+
+def matches_sources(plan, directive):
+    sources = plan.get('sources')
+    if not isinstance(sources, list) or any(not isinstance(url, str) for url in sources):
+        return False
+    selected = set(sources)
+    return (len(selected) >= 2 and selected.issubset(directive['sources'])
+            and plan.get('appliance') == directive['appliance']
+            and (directive['appliance'] != 'stovetop'
+                 or plan.get('stovetop_source') == directive['stovetop_source']))
+
+
+def pop_reported_fallback(plan, directive):
+    report = plan.pop('owner_directive_failure', None)
+    if not isinstance(report, dict):
+        return None
+    reason, source = report.get('reason'), report.get('source')
+    if reason in FALLBACK_REASONS and source in directive['sources']:
+        return reason
+    return None

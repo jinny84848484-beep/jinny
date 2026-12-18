@@ -120,6 +120,34 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertNotIn('private-sentinel',str(log.call_args))
         self.assertNotIn('private-sentinel',str(journal.day_view(row)))
 
+    def test_prior_production_hold_preserves_the_original_failure(self):
+        original = diagnostics.public_failure({
+            'stage': 'review', 'cause': 'editorial_hold', 'at': '2026-12-12T00:34:19Z',
+        })
+        record = {journal.MARKER: True, 'status': 'editorial_review_failed',
+                  'retry_hold': True, 'last_failure': original.copy()}
+        data = {'days': {DAY: record}}
+        exc = RuntimeError('Completed production check is on hold; inspect the saved diagnostic before resuming')
+        diagnostics.mark('ledger', DAY)
+        writer = Mock()
+        with patch.object(diagnostics, 'summary') as log:
+            diagnostics.report(exc, Mock(return_value=(data, 'fresh-sha')), writer, journal.MARKER)
+        self.assertEqual(journal.day_view(record)['last_failure'], original)
+        self.assertIn('ledger | prior_hold', str(log.call_args))
+        self.assertTrue(record['retry_hold'])
+        writer.assert_not_called()
+
+    def test_prior_production_hold_records_its_cause_without_a_saved_diagnostic(self):
+        record = {journal.MARKER: True, 'status': 'editorial_review_failed', 'retry_hold': True}
+        data = {'days': {DAY: record}}
+        exc = RuntimeError('Completed production check is on hold; inspect the saved diagnostic before resuming')
+        diagnostics.mark('ledger', DAY)
+        writer = Mock()
+        with patch.object(diagnostics, 'summary'):
+            diagnostics.report(exc, Mock(return_value=(data, 'fresh-sha')), writer, journal.MARKER)
+        self.assertEqual(journal.day_view(record)['last_failure']['cause'], 'prior_hold')
+        writer.assert_called_once_with(data, 'fresh-sha')
+
     def test_real_ojirap_network_wrapper_classifies_without_raw_reason(self):
         with patch.object(oj.urllib.request,'urlopen',side_effect=URLError('mock-private-network-detail')):
             with self.assertRaises(RuntimeError) as error:

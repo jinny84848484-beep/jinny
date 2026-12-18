@@ -11,7 +11,7 @@ import tempfile
 import unittest
 import urllib.error
 from contextlib import redirect_stdout
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -427,6 +427,39 @@ class Run(unittest.TestCase):
         result, _ = self.quiet(preflight=lambda: self.fail('no provider call'))
         self.assertEqual(result, 'held')
 
+    def test_exhausted_scheduled_slot_reconciles_without_production_or_ledger_write(self):
+        prior = NOW.replace(hour=19)
+        target = prior.date() + timedelta(days=1)
+        day = target.isoformat()
+        when = datetime.combine(target, time(19), a.KST)
+        code = a.code_for(day)
+        vid = 'a0123456789'
+        held = {'status': 'held', 'attempts': 2, 'reason': 'r'}
+        self.store = {day: held.copy()}
+
+        with patch.object(a, 'youtube_token', side_effect=[('t', 'UU')] * 4 + [RuntimeError('YouTube OAuth refresh failed')]), \
+             patch.object(a, 'find_existing', side_effect=[
+                 None, a.ExternalReservationVerified('exact unmarked'), vid,
+                 RuntimeError('inventory is ambiguous')]) as lookup, \
+             patch.object(a, 'verify_reservation') as verify, \
+             patch.object(a, 'preflight') as preflight, \
+             patch.object(a, 'prepare') as prepare, patch.object(a, 'upload') as upload:
+            self.assertEqual(a.run(prior, target_date=target), 'held')
+            self.assertEqual(a.run(prior, target_date=target), 'external_reservation_verified')
+            self.assertEqual(a.run(prior, target_date=target), 'done')
+            with self.assertRaisesRegex(RuntimeError, 'inventory is ambiguous'):
+                a.run(prior, target_date=target)
+            with self.assertRaisesRegex(RuntimeError, 'YouTube OAuth refresh failed'):
+                a.run(prior, target_date=target)
+        self.assertEqual(lookup.call_count, 4)
+        lookup.assert_called_with('t', 'UU', code, publish_at=when)
+        verify.assert_called_once_with(vid, 't', code, when)
+        preflight.assert_not_called()
+        prepare.assert_not_called()
+        upload.assert_not_called()
+        self.assertEqual(self.store, {day: held})
+        self.assertEqual(self.writes, [])
+
     def test_existing_upload_is_recorded_not_repeated(self):
         result, _ = self.quiet(preflight=lambda: ('t', 'UU'), find_existing=lambda *x: 'vid1')
         self.assertEqual(result, 'done')
@@ -759,6 +792,112 @@ class Run(unittest.TestCase):
         self.assertEqual(result, 'held')
         self.assertEqual(self.store[DAY]['reason'], 'guard: kitchen_amount')
 
+    def test_directive_respects_recent_dish_aliases(self):
+        ledger = {'2026-11-25': {'status': 'held', 'rejected_dishes': ['스페인풍 오믈렛']}}
+        for preferred, eligible in (('tortilla española', False), ('치즈 오믈렛', True)):
+            with self.subTest(preferred=preferred), tempfile.TemporaryDirectory() as folder, \
+                 patch.object(a.kitchen_directive, 'load', return_value={'dish': preferred}), \
+                 patch.object(a, 'openai_text', side_effect=['invalid', 'still invalid']) as planner:
+                with self.assertRaises(e.Hold):
+                    a.prepare(DAY, ledger, [], Path(folder), {})
+                request, instructions = planner.call_args_list[0].args
+                self.assertEqual(instructions, e.PLAN_PROMPT)
+                self.assertIn('스페인풍 오믈렛', request)
+                self.assertEqual('OWNER DIRECTIVE' in request, eligible)
+                self.assertEqual(planner.call_count, 2)
+
+    def test_malformed_initial_plan_replaces_without_owner_directive(self):
+        blocked = '최근 제외 요리'
+        preferred = {'dish': '선호 예시 요리', 'sources': ['https://example.com/preferred']}
+        replacement = plan()
+        result = {'status': 'PASS', 'issues': []}
+        responses = ['not an object', json.dumps(replacement), json.dumps(result)]
+        tracking = {}
+        rejected = [blocked]
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(a.kitchen_directive, 'load', return_value=preferred), \
+             patch.object(a, 'openai_text', side_effect=responses) as planner:
+            episode = a.prepare(DAY, {}, rejected, Path(folder), tracking)
+            self.assertFalse((Path(folder) / 'plan_first.json').exists())
+            self.assertTrue((Path(folder) / 'review_revised.json').is_file())
+        self.assertEqual(episode['dish'], replacement['dish'])
+        self.assertEqual(tracking['dish'], replacement['dish'])
+        self.assertEqual(rejected, [blocked])
+        self.assertEqual([call.args[1] for call in planner.call_args_list],
+                         [e.PLAN_PROMPT, e.REPLAN_PROMPT, e.REVIEW_PROMPT])
+        initial, replan, _ = [call.args[0] for call in planner.call_args_list]
+        self.assertIn('OWNER DIRECTIVE', initial)
+        self.assertIn(preferred['sources'][0], initial)
+        self.assertNotIn('OWNER DIRECTIVE', replan)
+        self.assertNotIn(preferred['sources'][0], replan)
+        self.assertIn(DAY + ' (KST)', replan)
+        self.assertIn(blocked, replan)
+
+    def test_owner_menu_does_not_silently_accept_a_different_recipe(self):
+        preferred = {'dish': '감바스 알 아히요 (langostinos al ajillo)',
+                     'appliance': 'stovetop',
+                     'sources': ['https://example.org/owner', 'https://example.net/owner'],
+                     'stovetop_source': 'https://example.org/owner'}
+        wrong = plan()
+        replacement = {**plan(), 'dish': '별도 검수 후보'}
+        review = {'status': 'PASS', 'issues': []}
+        tracking, rejected = {}, []
+        responses = {e.PLAN_PROMPT: wrong, e.REPLAN_PROMPT: replacement, e.REVIEW_PROMPT: review}
+        def reply_for(_request, instructions, **_options):
+            return json.dumps(responses[instructions])
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(a.kitchen_directive, 'load', return_value=preferred), \
+             patch.object(a, 'openai_text', side_effect=reply_for) as reply:
+            result = a.prepare(DAY, {}, rejected, Path(folder), tracking)
+            self.assertFalse((Path(folder) / 'review_first.json').exists())
+            self.assertTrue((Path(folder) / 'review_revised.json').is_file())
+        self.assertEqual(result['dish'], replacement['dish'])
+        self.assertEqual(tracking['dish'], replacement['dish'])
+        self.assertEqual(rejected, [])
+        self.assertEqual([call.args[1] for call in reply.call_args_list],
+                         [e.PLAN_PROMPT, e.REPLAN_PROMPT, e.REVIEW_PROMPT])
+        self.assertIn(preferred['dish'], reply.call_args_list[1].args[0])
+        self.assertNotIn(preferred['sources'][0], reply.call_args_list[1].args[0])
+
+    def test_owner_menu_evidence_preserves_single_call_alternative_and_exact_match(self):
+        first = plan()
+        preferred = {key: first[key] for key in ('dish', 'appliance', 'sources')}
+        accepted = {'status': 'PASS', 'issues': []}
+        for alternate in (False, True):
+            with self.subTest(alternate=alternate), tempfile.TemporaryDirectory() as folder:
+                candidate = copy.deepcopy(first)
+                if alternate:
+                    candidate['dish'] = '근거를 갖춘 다른 요리'
+                    candidate['sources'] = ['https://example.edu/alternate', 'https://example.net/alternate']
+                    candidate['heating']['source'] = candidate['sources'][0]
+                    candidate['owner_directive_failure'] = {
+                        'reason': 'quantity_unverified', 'source': preferred['sources'][0],
+                    }
+                with patch.object(a.kitchen_directive, 'load', return_value=preferred), \
+                     patch.object(a, 'openai_text', side_effect=map(json.dumps, (candidate, accepted))) as reply:
+                    result = a.prepare(DAY, {}, [], Path(folder), {})
+                self.assertEqual(result['dish'], candidate['dish'])
+                self.assertEqual([call.args[1] for call in reply.call_args_list], [e.PLAN_PROMPT, e.REVIEW_PROMPT])
+                self.assertNotIn('owner_directive_failure', reply.call_args_list[1].args[0])
+
+    def test_owner_menu_matching_dish_with_different_sources_is_unverified(self):
+        candidate = plan()
+        preferred = {**{key: candidate[key] for key in ('dish', 'appliance')},
+                     'sources': ['https://example.com/designated-a', 'https://example.com/designated-b']}
+        replacement = {**plan(), 'dish': '별도 검수 후보'}
+        review = {'status': 'PASS', 'issues': []}
+        responses = {e.PLAN_PROMPT: candidate, e.REPLAN_PROMPT: replacement, e.REVIEW_PROMPT: review}
+        def reply_for(_request, instructions, **_options):
+            return json.dumps(responses[instructions])
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(a.kitchen_directive, 'load', return_value=preferred), \
+             patch.object(a, 'openai_text', side_effect=reply_for) as reply:
+            result = a.prepare(DAY, {}, [], Path(folder), {})
+            self.assertFalse((Path(folder) / 'review_first.json').exists())
+        self.assertEqual(result['dish'], replacement['dish'])
+        self.assertEqual([call.args[1] for call in reply.call_args_list],
+                         [e.PLAN_PROMPT, e.REPLAN_PROMPT, e.REVIEW_PROMPT])
+
     def test_revision_cannot_repeat_a_recent_dish(self):
         self.store['2026-11-20'] = {'status': 'scheduled', 'dish': '김치전'}
         revised = plan()
@@ -787,7 +926,7 @@ class Run(unittest.TestCase):
         self.assertEqual(result, 'held')
         self.assertIn('스파니시 오믈렛', calls[0][0])
         self.assertNotIn('지난주 실패 요리', calls[0][0])
-        self.assertEqual([call[1] for call in calls], [e.PLAN_PROMPT, e.REVISE_PROMPT])
+        self.assertEqual([call[1] for call in calls], [e.PLAN_PROMPT, e.REPLAN_PROMPT])
         self.assertNotEqual(a.dish_key('치즈 오믈렛'), a.dish_key('스페인풍 오믈렛'))
 
     def test_next_attempt_does_not_repeat_rejected_dish(self):
@@ -802,7 +941,32 @@ class Run(unittest.TestCase):
         self.assertEqual(result, 'held')
         self.assertEqual(self.store[DAY]['attempts'], 2)
         self.assertIn(json.dumps([plan()['dish']], ensure_ascii=False), calls[0][0])
-        self.assertEqual([call[1] for call in calls], [e.PLAN_PROMPT, e.REVISE_PROMPT])
+        self.assertEqual([call[1] for call in calls], [e.PLAN_PROMPT, e.REPLAN_PROMPT])
+
+    def test_initial_duplicate_gets_one_fresh_plan_then_independent_review(self):
+        first = plan()
+        replacement = copy.deepcopy(first)
+        replacement['dish'] = '다른 테스트 요리'
+        # A repeated topic did not invalidate its recipe sources.
+        responses = iter(map(json.dumps, (first, replacement, {'status': 'PASS', 'issues': []})))
+        calls = []
+
+        def text(prompt, instructions, **kwargs):
+            calls.append((prompt, instructions))
+            return next(responses)
+
+        recent_day = (date.fromisoformat(DAY) - timedelta(days=7)).isoformat()
+        ledger = {recent_day: {'status': 'held', 'rejected_dishes': [first['dish']]}}
+        rejected = []
+        with tempfile.TemporaryDirectory() as folder, patch.object(a, 'openai_text', side_effect=text):
+            episode = a.prepare(DAY, ledger, rejected, Path(folder), {})
+        self.assertEqual(episode['dish'], replacement['dish'])
+        self.assertEqual(rejected, [])
+        self.assertEqual([instructions for _, instructions in calls],
+                         [e.PLAN_PROMPT, e.REPLAN_PROMPT, e.REVIEW_PROMPT])
+        self.assertIn(first['dish'], calls[1][0])
+        self.assertIn('Rejected primary cooking URLs: []', calls[1][0])
+        self.assertIn(replacement['dish'], calls[2][0])
 
     def test_backup_excludes_both_dishes_rejected_in_the_first_run(self):
         first = plan()
@@ -879,7 +1043,9 @@ class Run(unittest.TestCase):
 
     def test_observed_ingredient_mismatches_research_a_new_dish(self):
         for code in ('AMOUNT_MISMATCH', 'MISSING_SOURCE_INGREDIENT', 'FALSE_ORIGIN',
-                     'MISSING_REQUIRED_FINAL_HEATING'):
+                     'MISSING_REQUIRED_FINAL_HEATING', 'SOURCE_MISMATCH_INGREDIENT',
+                     'SOURCE_MISMATCH_INGREDIENTS', 'SOURCE_MISMATCH_QUANTITY',
+                     'SOURCE_MISMATCH_STEPS'):
             with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
                 first = plan()
                 replacement = copy.deepcopy(first)

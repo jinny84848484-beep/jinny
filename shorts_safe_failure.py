@@ -22,6 +22,7 @@ MESSAGES = {
     'media_unverified': 'Media relevance was not verified',
     'nothing_publishable': 'No reviewed story satisfies publication requirements',
     'editorial_hold': 'Editorial review did not pass; batch held for a new draft',
+    'prior_hold': 'A completed production check is on hold; inspect the saved cause',
     'invalid_mode': 'Unsupported Ojirap missing-viewpoint mode',
     'account_config': 'Required service configuration is missing or invalid',
 }
@@ -73,6 +74,7 @@ def cause(exc):
     if msg == 'Direct media relevance is not verified': return 'media_unverified'
     if msg == 'No reviewed story is publishable; batch held': return 'nothing_publishable'
     if msg == 'Editorial review did not pass; batch held': return 'editorial_hold'
+    if msg == 'Completed production check is on hold; inspect the saved diagnostic before resuming': return 'prior_hold'
     if msg.startswith(('Missing required environment:', 'Missing required preflight configuration:')): return 'account_config'
     if msg.startswith(('Interrupted external request:', 'Private production interruption:')): return 'interrupted'
     if msg.startswith(('Completed stage checkpoint unavailable;', 'Stage checkpoint input changed;', 'Ojirap pending research integrity mismatch;')): return 'checkpoint'
@@ -117,6 +119,8 @@ def report(exc,read,write,marker):
         record = ledger['days'].setdefault(day,{marker:True})
         if record.get(marker) is not True:
             summary('exit 47 | legacy journal record not changed')
+            return
+        if row['cause'] == 'prior_hold' and public_failure(record.get('last_failure')):
             return
         record['last_failure'] = row
         write(ledger,sha)

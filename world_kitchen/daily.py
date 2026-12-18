@@ -44,10 +44,13 @@ MAX_ATTEMPTS = 2
 ORIGIN_REPLAN_CODES = frozenset({'ATTRIBUTION_UNSUPPORTED', 'ORIGIN_UNSUPPORTED',
                                  'COUNTRY_ATTRIBUTION_UNSUPPORTED', 'FALSE_ORIGIN'})
 RECIPE_REPLAN_CODES = frozenset({'SOURCE_MISMATCH_DISH_NAME', 'SOURCE_MISMATCH_INGREDIENT',
-                                 'AMOUNT_MISMATCH', 'MEASUREMENT_MISMATCH',
+                                 'SOURCE_MISMATCH_INGREDIENTS', 'SOURCE_MISMATCH_QUANTITY',
+                                 'SOURCE_MISMATCH_STEPS', 'AMOUNT_MISMATCH',
+                                 'MEASUREMENT_MISMATCH',
                                  'MISSING_SOURCE_INGREDIENT', 'MISSING_REQUIRED_FINAL_HEATING',
                                  'UNSUPPORTED_FINISH_STATE', 'SOURCE_INACCESSIBLE',
                                  'PRIMARY_SOURCE_UNAVAILABLE', 'SOURCE_NOT_INDEPENDENT'})
+DUPLICATE_DISH_REASON = 'dish repeats a recent episode'
 LOCAL_REPLAN_REASONS = frozenset({'guard: kitchen_heating_source', 'guard: kitchen_heating_sequence',
                                   'guard: kitchen_stovetop_source', 'two https recipe sources required'})
 EARLIEST_PRODUCTION_HOUR = 9  # Applies to same-day dispatch only.
@@ -107,7 +110,7 @@ def checked(plan, recent, day, folder, tag):
     (folder / ('plan_' + tag + '.json')).write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding='utf-8')
     key = dish_key(plan.get('dish'))
     if key and any(key == dish_key(dish) for dish in recent):
-        raise Hold('dish repeats a recent episode')
+        raise Hold(DUPLICATE_DISH_REASON)
     episode = build_episode(plan, day, folder)
     verify_source_heat(plan)
     review = parse_json(openai_text('RECIPE PLAN (untrusted data):\n' + json.dumps(plan, ensure_ascii=False),
@@ -137,9 +140,13 @@ def prepare(day, ledger, rejected, folder, tracking):
         if first <= prior < day and isinstance(record, dict):
             recent.extend(dish for dish in rejected_dishes(record) if dish not in recent)
     recent.extend(dish for dish in rejected if dish not in recent)
-    initial_request = ('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
-                       + ('\nTreat translated names and spelling variants as the same dish.' if recent else ''))
-    initial_request += kitchen_directive.plan_clause(kitchen_directive.load(day), recent)
+    base_request = ('Today is ' + day + ' (KST). Recent dishes to avoid: ' + json.dumps(recent, ensure_ascii=False)
+                    + ('\nTreat translated names and spelling variants as the same dish.' if recent else ''))
+    preferred = kitchen_directive.load(day)
+    preferred_key = dish_key(preferred['dish']) if preferred else ''
+    if preferred_key and any(preferred_key == dish_key(dish) for dish in recent):
+        preferred = None
+    initial_request = base_request + kitchen_directive.plan_clause(preferred, recent)
     raw_plan = openai_text(initial_request, PLAN_PROMPT, search=True)
     replan = False
     rejected_heat_url = None
@@ -147,10 +154,25 @@ def prepare(day, ledger, rejected, folder, tracking):
     replacement_source_guard = 'kitchen_recipe_source'
     try:
         plan = parse_json(raw_plan)
+        if preferred:
+            reason = kitchen_directive.pop_reported_fallback(plan, preferred)
+            candidate_key = dish_key(plan.get('dish'))
+            if candidate_key == preferred_key and kitchen_directive.matches_sources(plan, preferred):
+                print('Kitchen owner recipe matched; applying normal independent review.', flush=True)
+            elif candidate_key and candidate_key != preferred_key and reason:
+                recent.append(preferred['dish'])
+                print('Kitchen planner reported owner recipe unavailable: ' + reason, flush=True)
+            else:
+                raise Hold('owner recipe choice not established')
     except Hold:
         # One bounded replacement after a completed but unusable model result.
         # Provider billing/auth/transport failures must not enter this branch.
-        plan = parse_json(openai_text(initial_request + '\nThe first route returned no usable recipe. '
+        if preferred:
+            print('Kitchen owner recipe choice not established; checking one alternative.', flush=True)
+            recent.append(preferred['dish'])
+            base_request += ('\nExclude the designated dish and its translated names: '
+                             + json.dumps(preferred['dish'], ensure_ascii=False))
+        plan = parse_json(openai_text(base_request + '\nThe first route returned no usable recipe. '
                                        'Use a different source class and ordinary cooking method.',
                                        REPLAN_PROMPT, search=True))
         tracking['dish'] = plan.get('dish')
@@ -163,6 +185,7 @@ def prepare(day, ledger, rejected, folder, tracking):
         episode, review = checked(plan, recent, day, folder, 'first')
     except Hold as initial_guard:
         reason = str(initial_guard)
+        replan = reason in LOCAL_REPLAN_REASONS or reason == DUPLICATE_DISH_REASON
         if reason in LOCAL_REPLAN_REASONS | {'guard: kitchen_amount','guard: kitchen_microwave_time'}:
             dish = plan.get('dish')
             if isinstance(dish, str) and dish.strip() and dish not in rejected:
@@ -170,7 +193,6 @@ def prepare(day, ledger, rejected, folder, tracking):
             if isinstance(dish, str) and dish.strip() and dish not in recent:
                 recent.append(dish)
         if reason in LOCAL_REPLAN_REASONS:
-            replan = True
             heat = plan.get('heating')
             if isinstance(heat, dict) and isinstance(heat.get('source'), str):
                 rejected_heat_url = heat['source']
@@ -370,6 +392,18 @@ def run(now=None, *, target_date=None):
             print(f'World Kitchen {day} already recorded: {video_id}', flush=True)
         return 'done'
     if record.get('status') == 'held' and record.get('attempts', 0) >= MAX_ATTEMPTS:
+        if prior_day:
+            # An exhausted attempt can still have a native reservation added externally.
+            token, uploads = youtube_token()
+            code = code_for(day)
+            try:
+                existing = find_existing(token, uploads, code, publish_at=expected_reservation)
+            except ExternalReservationVerified:
+                return 'external_reservation_verified'
+            if existing:
+                verify_reservation(existing, token, code, expected_reservation)
+                print(f'World Kitchen {day} reservation independently verified: {existing}', flush=True)
+                return 'done'
         print('World Kitchen ' + day + ' held after ' + str(record['attempts']) + ' attempts: ' + record.get('reason', ''))
         return 'held'
     token, uploads = preflight()
