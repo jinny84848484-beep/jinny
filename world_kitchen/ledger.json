@@ -202,5 +202,11 @@
     "verified_upload_status": "processed",
     "url": "https://www.youtube.com/shorts/xNQsUGYYtoI",
     "publish_at": "2026-12-18T19:00:00+09:00"
+  },
+  "2026-12-19": {
+    "status": "planning",
+    "attempts": 1,
+    "code": "WK-20261219",
+    "started_at": "2026-12-18T14:40:48.316400+09:00"
   }
 }
