@@ -25,6 +25,7 @@ on:
 permissions:
   contents: write
   actions: read # Obtain the original scheduled run creation timestamp.
+  checks: read
 concurrency:
   group: world-kitchen-single-producer
   cancel-in-progress: false
