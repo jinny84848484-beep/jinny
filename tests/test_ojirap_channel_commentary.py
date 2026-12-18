@@ -71,7 +71,8 @@ class ChannelCommentary(unittest.TestCase):
             self.assertTrue(review.call_args.kwargs['photo_only'])
             self.assertTrue(validate.call_args.kwargs['active_only'])
             self.assertTrue(self.ledger['days'][DAY][pub.MARKER])
-            self.assertEqual(publish.call_args.kwargs,{'publish_at':c.morning_release(DAY),'channel_commentary':True})
+            self.assertEqual(publish.call_args.kwargs,{'publish_at':c.morning_release(DAY),
+                                                     'channel_commentary':True,'backup_day':None})
             review.assert_called_once()
             ask.assert_not_called()
             research_prompt=checkpoint.call_args_list[0].kwargs['request']['prompt']
@@ -178,21 +179,78 @@ class ChannelCommentary(unittest.TestCase):
                 c.publish_reviewed(ledger,'sha',DAY,publish_at=release,channel_commentary=True)
         download.assert_not_called();render.assert_not_called();upload.assert_not_called()
 
-    def test_channel_mode_uses_real_upload_gate_and_exact_youtube_readback(self):
+    def scheduled_upload_fixture(self, original, readback, *, commentary=True, error=None, backup_day=None):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
             (folder/'short.mp4').write_bytes(b'fixture')
-            c.p.write(folder/'upload-metadata.json',{'title':'test','description':'test','language':'ko'})
+            c.p.write(folder/'upload-metadata.json',{'title':'test','description':original,'language':'ko'})
             j=job()
+            if not commentary:
+                j['scenes'][0]['narration']=VOICES[0]
             release=c.morning_release(DAY)
             receipt={'id':VIDEO,'snippet':{'channelId':j['channel_id']},'status':{
                 'privacyStatus':'private','publishAt':c.youtube_time(release),'uploadStatus':'processed'}}
-            with patch.dict(os.environ,{'OJIRAP_VIEWPOINT_PACKET':packet('2026-12-08')}), \
+            confirmed={**receipt,'snippet':{**receipt['snippet'],'description':readback}}
+            with patch.dict(os.environ,{'OJIRAP_VIEWPOINT_PACKET':packet('2026-12-08' if commentary else DAY)}), \
                  patch.object(c.urllib.request,'urlopen') as init, \
-                 patch.object(c,'http',side_effect=[receipt,{'items':[receipt]}]) as send:
+                 patch.object(c,'http',side_effect=[receipt,{'items':[confirmed]}]) as send:
                 init.return_value.__enter__.return_value.headers={'Location':'https://www.googleapis.com/upload-example'}
-                self.assertEqual(c.upload(folder,j,'fixture',publish_at=release,channel_commentary=True),VIDEO)
+                if error:
+                    with self.assertRaisesRegex(RuntimeError,error):
+                        c.upload(folder,j,'fixture',publish_at=release,
+                                 channel_commentary=commentary,backup_day=backup_day)
+                    pending = c.p.read(folder/'upload-receipt.json')
+                    self.assertEqual(pending['video_id'],VIDEO)
+                    self.assertEqual(pending['publish_at'],c.youtube_time(release))
+                else:
+                    self.assertEqual(c.upload(folder,j,'fixture',publish_at=release,
+                                              channel_commentary=commentary,backup_day=backup_day),VIDEO)
             sent=json.loads(init.call_args.args[0].data)
+            init.assert_called_once()
             self.assertEqual(sent['status']['privacyStatus'],'private')
             self.assertEqual(sent['status']['publishAt'],c.youtube_time(release))
             self.assertEqual(send.call_count,2)
+            return sent['snippet']['description']
+
+    def test_channel_mode_uses_real_upload_gate_and_exact_youtube_readback(self):
+        original='가상 기사 설명\n\nSources:\nhttps://example.com/source'
+        labeled='채널 논평\n\n'+original
+        self.assertEqual(self.scheduled_upload_fixture(original,labeled),labeled)
+
+    def test_channel_label_already_at_top_is_not_duplicated(self):
+        labeled='채널 논평\n\n가상 기사 설명'
+        self.assertEqual(self.scheduled_upload_fixture(labeled,labeled),labeled)
+
+    def test_channel_label_mismatch_in_readback_leaves_receipt_for_reconciliation(self):
+        original='가상 기사 설명'
+        dispatch={'GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REF':'refs/heads/main'}
+        for env, backup_day in (({},None),(dispatch,DAY)):
+            with self.subTest(backup_day=backup_day),patch.dict(os.environ,env):
+                self.assertEqual(self.scheduled_upload_fixture(
+                    original,original,error='channel commentary label missing in readback',
+                    backup_day=backup_day),'채널 논평\n\n'+original)
+
+    def test_exact_owner_opinion_upload_does_not_add_channel_label(self):
+        original='승인 의견이 반영된 가상 기사 설명'
+        self.assertEqual(self.scheduled_upload_fixture(original,original,commentary=False),original)
+
+    def test_validated_backup_opens_final_upload_gate_only_for_proven_day_on_main(self):
+        env = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main'}
+        with patch.dict(os.environ, env):
+            with patch.object(c.urllib.request, 'urlopen') as net:
+                for ref, backup_day in (('refs/heads/main', None),
+                                        ('refs/heads/main', '2026-12-10'),
+                                        ('refs/heads/qa-other', DAY)):
+                    with self.subTest(ref=ref, backup_day=backup_day), \
+                         patch.dict(os.environ, {'GITHUB_REF': ref}):
+                        with self.assertRaisesRegex(ov.ViewpointPending, 'channel_commentary_not_authorized'):
+                            c.upload(Path('/unused'), job(), 'fixture', publish_at=c.morning_release(DAY),
+                                     channel_commentary=True, backup_day=backup_day)
+                net.assert_not_called()
+            original='가상 기사 설명'
+            labeled='채널 논평\n\n'+original
+            for initial in (original,labeled):
+                with self.subTest(initial=initial):
+                    sent=self.scheduled_upload_fixture(initial,labeled,backup_day=DAY)
+                    self.assertEqual(sent,labeled)
+                    self.assertEqual(sent.splitlines().count('채널 논평'),1)

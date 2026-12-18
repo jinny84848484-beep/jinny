@@ -963,17 +963,19 @@ def read_scheduled_video(video_id, token, channel_id):
     return items[0]
 
 
-def upload(folder,job,token,*,private_test=False,publish_at=None,channel_commentary=False):
+def upload(folder,job,token,*,private_test=False,publish_at=None,channel_commentary=False,backup_day=None):
     if news_publication_blocked(job):
         raise RuntimeError('Dongbang news publication retired by owner')
     if graphics_only_ojirap(job, p.read(p.ROOT/'assets/media-library.json',{})):
         raise RuntimeError('Ojirap graphics-only Shorts must not be uploaded')
+    description_label = None
     if not private_test and job.get('channel')=='ojirap':
         day = str(job.get('id', ''))[:10]
         if channel_commentary:
             if publish_at != morning_release(day):
                 raise owner_viewpoint.ViewpointPending('channel_commentary_requires_exact_scheduled_release')
-            owner_viewpoint.require_channel_upload(job, day)
+            owner_viewpoint.require_channel_upload(job, day, backup_day=backup_day)
+            description_label = '채널 논평'
         else:
             owner_viewpoint.require_upload(job, day)
     metadata=p.read(folder/'upload-metadata.json');path=folder/'short.mp4';size=path.stat().st_size
@@ -987,7 +989,10 @@ def upload(folder,job,token,*,private_test=False,publish_at=None,channel_comment
         if not prior_day_open(publish_at, p.now()):
             raise RuntimeError('Prior-day reservation window closed; no upload')
     visibility='private' if private_test or publish_at is not None else 'public'
-    body={'snippet':{'title':metadata['title'],'description':metadata['description'],'categoryId':CATEGORIES[job['category']],'defaultLanguage':metadata['language']},'status':{'privacyStatus':visibility,'selfDeclaredMadeForKids':False,'containsSyntheticMedia':True}}
+    description = metadata['description']
+    if description_label and description.partition('\n')[0] != description_label:
+        description = f'{description_label}\n\n{description}'
+    body={'snippet':{'title':metadata['title'],'description':description,'categoryId':CATEGORIES[job['category']],'defaultLanguage':metadata['language']},'status':{'privacyStatus':visibility,'selfDeclaredMadeForKids':False,'containsSyntheticMedia':True}}
     if publish_at is not None:body['status']['publishAt']=youtube_time(publish_at)
     req=urllib.request.Request('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Length':str(size),'X-Upload-Content-Type':'video/mp4'},method='POST')
     with urllib.request.urlopen(req,timeout=60) as r:session=r.headers['Location']
@@ -1005,10 +1010,13 @@ def upload(folder,job,token,*,private_test=False,publish_at=None,channel_comment
     if publish_at is not None:
         if read_youtube_time(result.get('status',{}).get('publishAt')) != publish_at:
             raise RuntimeError('YouTube insert schedule did not match requested time; inspect Studio')
-        status=read_scheduled_video(result.get('id'),token,job['channel_id']).get('status',{})
+        confirmed = read_scheduled_video(result.get('id'),token,job['channel_id'])
+        status=confirmed.get('status',{})
         if (status.get('privacyStatus')!='private' or read_youtube_time(status.get('publishAt'))!=publish_at
                 or status.get('uploadStatus') not in {'uploaded', 'processed'}):
             raise RuntimeError('YouTube schedule readback did not match requested time; inspect Studio')
+        if description_label and (confirmed.get('snippet', {}).get('description') or '').partition('\n')[0] != description_label:
+            raise RuntimeError('YouTube channel commentary label missing in readback; inspect Studio')
     return result['id']
 
 
@@ -1192,13 +1200,13 @@ def produce(*, expected_day=None, schedule_tomorrow=False, validated_backup=Fals
         return
     last_failure = None
     channel_commentary = False
+    backup_day = expected_day if validated_backup else None
     if owner_viewpoint.hosted():
         failure.mark('approval')
         packet_state, approved = owner_viewpoint.hosted_packet(day)
-        channel_commentary = (schedule_tomorrow and packet_state == 'absent' and (
-            (expected_day is None and owner_viewpoint.native_channel_mode())
-            or (validated_backup and expected_day == day and owner_viewpoint.configured_channel_mode())
-        ))
+        channel_commentary = (schedule_tomorrow and packet_state == 'absent'
+                              and (expected_day is None or validated_backup)
+                              and owner_viewpoint.channel_commentary_allowed(day, backup_day=backup_day))
         if packet_state != 'approved' and not channel_commentary:
             if expected_day is not None:
                 raise owner_viewpoint.ViewpointPending('private_date_scoped_opinions_missing')
@@ -1332,7 +1340,7 @@ def produce(*, expected_day=None, schedule_tomorrow=False, validated_backup=Fals
         if record.get('status')=='complete':return
     if schedule_tomorrow:
         if channel_commentary:
-            publish_reviewed(ledger,sha,day,publish_at=morning_release(day),channel_commentary=True)
+            publish_reviewed(ledger,sha,day,publish_at=morning_release(day),channel_commentary=True,backup_day=backup_day)
         else:
             publish_reviewed(ledger,sha,day,publish_at=morning_release(day))
         # A pending or partially excluded batch is not a full reservation.
@@ -1762,7 +1770,8 @@ def assert_additional_day_budget(ledger, day, jobs):
         raise RuntimeError('Aggregate daily narration cap exceeded with additional production')
 
 
-def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=None,channel_commentary=False):
+def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=None,
+                     channel_commentary=False,backup_day=None):
     def stage(name):
         failure.publish_stage(name)
         if stage_callback is not None:stage_callback(name)
@@ -1794,7 +1803,7 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
             raise owner_viewpoint.ViewpointPending('channel_commentary_requires_exact_scheduled_release')
         for job in jobs:
             if job['id'] not in done:
-                owner_viewpoint.require_channel_upload(job,day)
+                owner_viewpoint.require_channel_upload(job,day,backup_day=backup_day)
         missing=[]
     else:
         approved=owner_viewpoint.read(day)
@@ -1897,7 +1906,7 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
         record['status']='upload_submitted';sha=journal_put(ledger,sha)
         stage('upload')
         if channel_commentary:
-            video_id=upload(folder,job,token,publish_at=publish_at,channel_commentary=True)
+            video_id=upload(folder,job,token,publish_at=publish_at,channel_commentary=True,backup_day=backup_day)
         else:
             video_id=(upload(folder,job,token,publish_at=publish_at) if publish_at is not None
                       else upload(folder,job,token))

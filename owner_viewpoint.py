@@ -144,7 +144,17 @@ def channel_exact(job):
             and scenes[0].get('source_indices') == [])
 
 
-def require_channel_upload(job, day):
-    if (not native_channel_mode() or hosted_packet(day)[0] != 'absent'
+def channel_commentary_allowed(day, *, backup_day=None):
+    if native_channel_mode():
+        return True
+    return (backup_day == day and backup_day is not None
+            and os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch'
+            and os.environ.get('GITHUB_REF') == 'refs/heads/main'
+            and configured_channel_mode())
+
+
+def require_channel_upload(job, day, *, backup_day=None):
+    if (not channel_commentary_allowed(day, backup_day=backup_day)
+            or hosted_packet(day)[0] != 'absent'
             or not channel_exact(job)):
         raise ViewpointPending('channel_commentary_not_authorized: no public Ojirap upload')
