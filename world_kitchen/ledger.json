@@ -204,12 +204,15 @@
     "publish_at": "2026-12-18T19:00:00+09:00"
   },
   "2026-12-19": {
-    "status": "planning",
+    "status": "held",
     "attempts": 2,
     "code": "WK-20261219",
     "started_at": "2026-12-18T18:28:24.005009+09:00",
     "rejected_dishes": [
-      "Croque monsieur"
-    ]
+      "Croque monsieur",
+      "Colcannon",
+      "Sausage & root veg stovie"
+    ],
+    "reason": "independent review after one revision: INGREDIENT_MISMATCH, SOURCE_QUANTITY_MISMATCH, SOURCE_TERM_MISMATCH, SCENE_SEQUENCE_MISMATCH"
   }
 }
