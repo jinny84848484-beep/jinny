@@ -214,5 +214,15 @@
       "Sausage & root veg stovie"
     ],
     "reason": "independent review after one revision: INGREDIENT_MISMATCH, SOURCE_QUANTITY_MISMATCH, SOURCE_TERM_MISMATCH, SCENE_SEQUENCE_MISMATCH"
+  },
+  "2026-12-26": {
+    "status": "found_existing",
+    "video_id": "fmw9WFvICXU",
+    "code": "WK-20261226",
+    "verified_publish_at": "2026-12-26T10:00:00Z",
+    "verified_privacy_status": "private",
+    "verified_upload_status": "processed",
+    "url": "https://www.youtube.com/shorts/fmw9WFvICXU",
+    "publish_at": "2026-12-26T19:00:00+09:00"
   }
 }
