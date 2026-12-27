@@ -325,6 +325,31 @@ def run_schedule_tomorrow(now=None):
     return run_dated_window(clock_owner_day(now), now)
 
 
+def closed_window_existing(target):
+    """Read-only check after the production window: never writes, renders or uploads."""
+    day = target.isoformat()
+    expected = datetime.combine(target, time(19), KST)
+    try:
+        ledger, _ = read_ledger()
+        record = ledger.get(day, {})
+        token, uploads = youtube_token()
+        code = code_for(day)
+        if record.get('status') in DONE and record.get('video_id'):
+            verify_reservation(record['video_id'], token, code, expected)
+            return 'done'
+        try:
+            existing = find_existing(token, uploads, code, publish_at=expected)
+        except ExternalReservationVerified:
+            return 'external_reservation_verified'
+        if existing:
+            verify_reservation(existing, token, code, expected)
+            return 'done'
+    except Exception:
+        # Unverifiable is still reported as the closed window (exit 78), never as success.
+        return None
+    return None
+
+
 def run_dated_window(owner_day, now=None):
     now = (now or datetime.now(KST)).astimezone(KST)
     target = owner_day + timedelta(days=1)
@@ -332,7 +357,10 @@ def run_dated_window(owner_day, now=None):
     if overnight:
         result = run(now, target_date=target)
     elif now.date() != owner_day or now.time() > time(*PRIOR_DAY_LAST_START):
-        result = 'prior_day_window_closed'
+        # GitHub can start the 16:07 trigger after 23:10 KST. Too late to produce,
+        # but an existing 19:00 reservation is still verified read-only so that a
+        # booked day is not reported as a failure.
+        result = closed_window_existing(target) or 'prior_day_window_closed'
     elif now.time() < time(*PRIOR_DAY_FIRST_START):
         result = 'before_window'
     else:

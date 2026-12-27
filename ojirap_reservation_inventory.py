@@ -8,8 +8,14 @@ PLAYLIST_ID = re.compile(r'[A-Za-z0-9_-]{4,150}')
 MAX_PAGES = 8
 
 
-def scan(http, token, channel_id, release, parse_time):
-    """Return exact reservations; fail closed on ambiguous target-date inventory."""
+def scan(http, token, channel_id, release, parse_time, *, evening=None):
+    """Return exact reservations; fail closed on ambiguous target-date inventory.
+
+    ``release`` is the 08:00 KST morning slot. ``evening`` (the 18:00 KST slot,
+    owner decision 2026-12-24) is also an exact, accepted slot when given.
+    Any other time on the target date still stops the run.
+    """
+    slots = {release} if evening is None else {release, evening}
     def request(endpoint, **params):
         result = http(API + endpoint + '?' + urlencode(params),
                       headers={'Authorization':'Bearer '+token})
@@ -62,7 +68,7 @@ def scan(http, token, channel_id, release, parse_time):
                     raise RuntimeError('Ojirap reservation time unreadable')
                 if at.astimezone(release.tzinfo).date() != target_day:
                     continue
-                if at != release or privacy != 'private' or status['uploadStatus'] not in {'uploaded','processed'}:
+                if at not in slots or privacy != 'private' or status['uploadStatus'] not in {'uploaded','processed'}:
                     raise RuntimeError(f'Ojirap {target_day} has an off-slot or unverified reservation; inspect Studio')
                 matches.add(vid)
         page_token = page.get('nextPageToken')

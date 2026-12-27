@@ -110,3 +110,63 @@ class ReservationInventory(unittest.TestCase):
         render.assert_called_once()
         upload.assert_not_called()
         self.assertFalse(record.get("scheduled_uploads"))
+
+
+EVENING_UTC = '2026-12-06T09:00:00Z'  # 2026-12-06 18:00 KST
+E = c.evening_release(DAY)
+
+
+class MorningEveningSlots(unittest.TestCase):
+    """Owner decision 2026-12-24: Ojirap posts at 08:00 and 18:00 KST."""
+    def scan(self, *calls, evening=E):
+        with patch.object(c,'http',side_effect=calls):
+            return inventory.scan(c.http,'fixture',CHANNEL,D,c.read_youtube_time,evening=evening)
+
+    def test_slots_are_0800_and_1800_kst(self):
+        self.assertEqual(c.youtube_time(E), EVENING_UTC)
+        self.assertEqual(c.release_slots(DAY), (D, E))
+
+    def test_evening_reservation_is_accepted_but_other_times_still_stop(self):
+        self.assertEqual(self.scan(MINE,response(A,B),{'items':[vid(A),vid(B,EVENING_UTC)]}),{A,B})
+        for stamp in ('2026-12-06T03:00:00Z','2026-12-06T09:01:00Z'):
+            with self.subTest(stamp=stamp),self.assertRaisesRegex(RuntimeError,'off-slot'):
+                self.scan(MINE,response(B),{'items':[vid(B,stamp)]})
+        with self.assertRaisesRegex(RuntimeError,'off-slot'):
+            self.scan(MINE,response(B),{'items':[vid(B,EVENING_UTC,privacy='public')]})
+
+    def test_without_evening_argument_only_morning_counts(self):
+        with self.assertRaisesRegex(RuntimeError,'off-slot'):
+            self.scan(MINE,response(B),{'items':[vid(B,EVENING_UTC)]},evening=None)
+
+    def test_manual_morning_and_evening_pair_fills_the_day(self):
+        calls=[MINE,response(A,B),{'items':[vid(A),vid(B,EVENING_UTC)]}]
+        with patch.object(c,'http',side_effect=calls), \
+             patch.object(c.p,'cfg',return_value={'channels':{'ojirap':{'channel_id':CHANNEL}}}):
+            self.assertFalse(c.ojirap_upcoming_room(DAY,{},token='fixture'))
+
+    def test_one_external_evening_reservation_still_never_auto_fills(self):
+        calls=[MINE,response(B),{'items':[vid(B,EVENING_UTC)]}]
+        with patch.object(c,'http',side_effect=calls), \
+             patch.object(c.p,'cfg',return_value={'channels':{'ojirap':{'channel_id':CHANNEL}}}), \
+             self.assertRaisesRegex(RuntimeError,'external reservation'):
+            c.ojirap_upcoming_room(DAY,{},token='fixture')
+
+    def test_job_slot_follows_saved_batch_order(self):
+        jobs=[{'id':DAY+'-ojirap-1'},{'id':DAY+'-ojirap-2'}]
+        self.assertEqual(c.job_release(DAY,jobs,jobs[0]['id']),D)
+        self.assertEqual(c.job_release(DAY,jobs,jobs[1]['id']),E)
+
+    def test_completed_batch_verifies_each_row_at_its_own_slot(self):
+        rows=[{'video_id':A,'scheduled_for':UTC_SLOT},{'video_id':B,'scheduled_for':EVENING_UTC}]
+        stamps={A:UTC_SLOT,B:EVENING_UTC}
+        def readback(video_id, token, channel_id):
+            return {'status':{'privacyStatus':'private','publishAt':stamps[video_id],'uploadStatus':'processed'}}
+        with patch.object(c,'youtube_token',return_value='fixture'), \
+             patch.object(c,'verify_channel',return_value=CHANNEL), \
+             patch.object(c,'read_scheduled_video',side_effect=readback):
+            c.verify_completed_ojirap_batch({'scheduled_uploads':rows},DAY)
+            stamps[B]=UTC_SLOT
+            with self.assertRaisesRegex(RuntimeError,'no longer matches'):
+                c.verify_completed_ojirap_batch({'scheduled_uploads':rows},DAY)
+            with self.assertRaisesRegex(RuntimeError,'not 08:00 or 18:00'):
+                c.verify_completed_ojirap_batch({'scheduled_uploads':[{'video_id':A,'scheduled_for':'2026-12-06T03:00:00Z'}]},DAY)

@@ -165,7 +165,12 @@ class ScheduledDelivery(unittest.TestCase):
                 count=1 if graphics_only else 2
                 self.assertEqual(render.call_count,count)
                 self.assertEqual(upload.call_count,count)
-                self.assertTrue(all(call.kwargs == {'publish_at':release} for call in upload.call_args_list))
+                # First saved job reserves 08:00, second 18:00 KST (owner decision 2026-12-24).
+                expected=[oj.evening_release(DAY)] if graphics_only else [release, oj.evening_release(DAY)]
+                self.assertEqual([call.kwargs for call in upload.call_args_list],
+                                 [{'publish_at':at} for at in expected])
+                self.assertEqual([row['scheduled_for'] for row in record['scheduled_uploads']],
+                                 [oj.youtube_time(at) for at in expected])
                 self.assertEqual(record['status'],'complete')
                 self.assertEqual(len(record['scheduled_uploads']),count)
                 self.assertEqual(ledger['publications'],[])

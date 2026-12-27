@@ -97,6 +97,8 @@ first PASS is reused by exact input hash. Re-invocation cannot repeat paid work.
 
 ## 08:00 KST Ojirap publication
 
+> **2026-12-27 (지니 결정 1안):** 오지랖 하루 2편은 아침 08:00·저녁 18:00 KST 두 칸이다. 예약 조회는 두 시각을 모두 정상 예약으로 센다. 두 칸이 차 있으면(수동·자동 무관) 새로 만들지 않고 `reserved_existing`으로 끝낸다. 자동 제작 시 저장된 배치의 첫 번째 편은 08:00, 두 번째 편은 18:00에 예약한다. 08:00·18:00이 아닌 시각의 예약, 외부 예약 1편만 있는 날은 지금처럼 멈추고 Studio 확인을 요구한다. 세계요리는 23:10 이후 늦게 시작된 실행도 기존 19:00 예약을 읽기 전용으로 확인해, 이미 예약된 날을 실패로 보고하지 않는다.
+
 Regular Daily Shorts prepares the **following** Korea calendar day's two reviewed
 stories during the prior afternoon/evening. The runner sends a private upload
 with YouTube's 08:00 KST `publishAt` and verifies the exact channel, video and

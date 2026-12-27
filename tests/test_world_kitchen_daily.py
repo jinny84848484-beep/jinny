@@ -1245,5 +1245,48 @@ class PrivateQA(unittest.TestCase):
                 yt.verify_private_test(self.vid,'token',self.code)
 
 
+class LateTriggerAfterWindow(unittest.TestCase):
+    """GitHub delay can start the 16:07 trigger after 23:10 KST (seen 12/22-12/25)."""
+    LATE = datetime(2026,12,25,23,39,tzinfo=a.KST)
+    TARGET = date(2026,12,26)
+    EXPECTED = datetime(2026,12,26,19,0,tzinfo=a.KST)
+
+    def closed(self, ledger, *, find=None, verify=None):
+        with patch.object(a,'read_ledger',return_value=(ledger,'sha')), \
+             patch.object(a,'youtube_token',return_value=('token','uploads')), \
+             patch.object(a,'find_existing',**(find or {'return_value':None})) as found, \
+             patch.object(a,'verify_reservation',**(verify or {})) as verified, \
+             patch.object(a,'run') as produce, patch.object(a,'write_ledger') as write, \
+             redirect_stdout(io.StringIO()) as out:
+            result = a.run_schedule_tomorrow(self.LATE)
+        produce.assert_not_called()
+        write.assert_not_called()
+        return result, out.getvalue(), found, verified
+
+    def test_recorded_reservation_is_verified_read_only(self):
+        ledger = {'2026-12-26':{'status':'scheduled','video_id':'Kitchen0001'}}
+        result, out, found, verified = self.closed(ledger)
+        self.assertEqual(result, 'done')
+        self.assertIn('outcome=reserved_existing', out)
+        verified.assert_called_once_with('Kitchen0001','token',a.code_for('2026-12-26'),self.EXPECTED)
+        found.assert_not_called()
+
+    def test_external_or_found_reservation_counts(self):
+        result, out, _, _ = self.closed({}, find={'side_effect':a.ExternalReservationVerified('x')})
+        self.assertEqual(result, 'external_reservation_verified')
+        self.assertIn('outcome=reserved_external_existing', out)
+        result, out, _, verified = self.closed({}, find={'return_value':'Kitchen0002'})
+        self.assertEqual(result, 'done')
+        verified.assert_called_once()
+
+    def test_nothing_booked_or_unverifiable_stays_closed(self):
+        result, out, _, _ = self.closed({})
+        self.assertEqual(result, 'prior_day_window_closed')
+        self.assertIn('World Kitchen reservation not verified', out)
+        result, _, _, _ = self.closed({'2026-12-26':{'status':'scheduled','video_id':'Kitchen0001'}},
+                                      verify={'side_effect':RuntimeError('mismatch')})
+        self.assertEqual(result, 'prior_day_window_closed')
+
+
 if __name__ == '__main__':
     unittest.main()

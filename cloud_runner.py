@@ -940,6 +940,25 @@ def morning_release(day):
     return dt.datetime.combine(dt.date.fromisoformat(day), dt.time(8), tzinfo=SEOUL)
 
 
+def evening_release(day):
+    # Owner decision 2026-12-24: Ojirap posts one morning (08:00) and one evening (18:00) Short.
+    return dt.datetime.combine(dt.date.fromisoformat(day), dt.time(18), tzinfo=SEOUL)
+
+
+def release_slots(day):
+    """The day's two Ojirap reservation slots, in KST: 08:00 and 18:00."""
+    return (morning_release(day), evening_release(day))
+
+
+def job_release(day, jobs, job_id):
+    """First reviewed job of the batch goes to 08:00, the second to 18:00.
+
+    The position in the saved batch is fixed, so a retry keeps each job's slot.
+    """
+    ids = [job['id'] for job in jobs]
+    return release_slots(day)[min(ids.index(job_id), 1)]
+
+
 def youtube_time(value):
     return value.astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
@@ -972,7 +991,7 @@ def upload(folder,job,token,*,private_test=False,publish_at=None,channel_comment
     if not private_test and job.get('channel')=='ojirap':
         day = str(job.get('id', ''))[:10]
         if channel_commentary:
-            if publish_at != morning_release(day):
+            if publish_at not in release_slots(day):
                 raise owner_viewpoint.ViewpointPending('channel_commentary_requires_exact_scheduled_release')
             owner_viewpoint.require_channel_upload(job, day, backup_day=backup_day)
             description_label = '채널 논평'
@@ -1021,22 +1040,22 @@ def upload(folder,job,token,*,private_test=False,publish_at=None,channel_comment
 
 
 def ojirap_upcoming_room(day, record, token=None):
-    """True only when launching could not exceed the two exact reservation slots."""
-    release=morning_release(day)
+    """True only when launching could not exceed the two exact reservation slots (08:00, 18:00 KST)."""
+    release,evening=release_slots(day)
     token=token or youtube_token('ojirap')
     channel=p.cfg()['channels']['ojirap']['channel_id']
-    found=ojirap_reservation_inventory.scan(http,token,channel,release,read_youtube_time)
+    found=ojirap_reservation_inventory.scan(http,token,channel,release,read_youtube_time,evening=evening)
     own=[row.get('video_id') for row in record.get('scheduled_uploads',[])]
     if len(set(own)) != len(own) or not set(own) <= found:
         raise RuntimeError('Ojirap ledger reservation missing or duplicated in YouTube; inspect Studio')
     if len(found) > 2:
         raise RuntimeError(f'Ojirap {day} already has {len(found)} matching reservations; inspect Studio')
     if len(found)==2:
-        print(f'Ojirap {day} 08:00 KST reservations already filled (2/2): '+', '.join(sorted(found))
+        print(f'Ojirap {day} 08:00/18:00 KST reservations already filled (2/2): '+', '.join(sorted(found))
               +'; no extra production or upload',flush=True)
         return False
     if found-set(own):
-        raise RuntimeError(f'Ojirap {day} 08:00 KST has one external reservation (1/2); '
+        raise RuntimeError(f'Ojirap {day} 08:00/18:00 KST has one external reservation (1/2); '
                            'no automatic pair production; inspect Studio')
     return True
 
@@ -1050,10 +1069,15 @@ def verify_completed_ojirap_batch(record, day):
     if rows:
         token = youtube_token('ojirap')
         channel_id = verify_channel('ojirap', token)
-        release = morning_release(day)
-        for video_id in ids:
+        slots = release_slots(day)
+        for row in rows:
+            video_id = row.get('video_id')
+            # Legacy rows have no slot; they were all reserved for 08:00.
+            expected = read_youtube_time(row.get('scheduled_for')) or slots[0]
+            if expected not in slots:
+                raise RuntimeError('Ojirap stored reservation slot is not 08:00 or 18:00 KST; inspect Studio')
             status = read_scheduled_video(video_id, token, channel_id).get('status', {})
-            if (status.get('privacyStatus') != 'private' or read_youtube_time(status.get('publishAt')) != release
+            if (status.get('privacyStatus') != 'private' or read_youtube_time(status.get('publishAt')) != expected
                     or status.get('uploadStatus') not in {'uploaded', 'processed'}):
                 raise RuntimeError('Ojirap stored reservation no longer matches YouTube; inspect Studio before retrying')
     if len(ids) < 2:
@@ -1849,6 +1873,8 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
     for job in jobs:
         if job['id'] in done:continue
         if publish_at is not None and not ojirap_upcoming_room(day,record):return
+        # Each job keeps its own slot: the first reviewed job 08:00, the second 18:00 KST.
+        job_at=job_release(day,record['jobs'],job['id']) if publish_at is not None else None
         try:
             upload_content_guard.check_title(day=day, channel_id=job['channel_id'],
                                              title=job['title'], previous=prior_uploads)
@@ -1859,11 +1885,11 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
         debit_day=None
         if configured_cap() is not None:
             try:
-                if publish_at is not None and not prior_day_open(publish_at,p.now()):
+                if job_at is not None and not prior_day_open(job_at,p.now()):
                     raise NarrationDeferred('production_day_closed')
                 speech,model=p.paid_speech_input(job,p.cfg())
-                expected_day=((publish_at.astimezone(p.KST).date()-dt.timedelta(days=1)).isoformat()
-                              if publish_at is not None else day)
+                expected_day=((job_at.astimezone(p.KST).date()-dt.timedelta(days=1)).isoformat()
+                              if job_at is not None else day)
                 with reserved_speech(expected_day):
                     debit_day=reserve_hosted(http,gh_headers(),p.subscription(),model,[speech])
             except NarrationDeferred as exc:
@@ -1897,8 +1923,8 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
             continue
         stage('channel_verification')
         token=youtube_token(job['channel']);verify_channel(job['channel'],token)
-        if publish_at is not None:
-            if not prior_day_open(publish_at,p.now()):
+        if job_at is not None:
+            if not prior_day_open(job_at,p.now()):
                 raise RuntimeError('Prior-day reservation window closed after rendering; no upload')
             # A manual Studio reservation could have appeared while rendering.
             if not ojirap_upcoming_room(day,record,token=token):return
@@ -1906,25 +1932,25 @@ def publish_reviewed(ledger,sha,day,*,slots=None,stage_callback=None,publish_at=
         record['status']='upload_submitted';sha=journal_put(ledger,sha)
         stage('upload')
         if channel_commentary:
-            video_id=upload(folder,job,token,publish_at=publish_at,channel_commentary=True,backup_day=backup_day)
+            video_id=upload(folder,job,token,publish_at=job_at,channel_commentary=True,backup_day=backup_day)
         else:
-            video_id=(upload(folder,job,token,publish_at=publish_at) if publish_at is not None
+            video_id=(upload(folder,job,token,publish_at=job_at) if job_at is not None
                       else upload(folder,job,token))
         row={'job_id':job['id'],'topic_key':job['topic_key'],'category':job['category'],'channel':job['channel'],'channel_id':job['channel_id'],'title':job['title'],'video_id':video_id,'url':'https://www.youtube.com/shorts/'+video_id,'at':p.now().isoformat(),'experiment':job.get('experiment',{})}
         row['upload_content'] = content
         prior_uploads.append(content)
         if record.get(private_journal.MARKER) is True:
             row[private_journal.MARKER]=True
-        if publish_at is not None:
-            row.update(scheduled_for=youtube_time(publish_at), reservation_verified_at=p.now().isoformat())
+        if job_at is not None:
+            row.update(scheduled_for=youtube_time(job_at), reservation_verified_at=p.now().isoformat())
             record.setdefault('scheduled_uploads',[]).append(row)
         else:
             ledger['publications'].append(row)
         done.add(job['id'])
         stage('publication_marker')
-        record['status']='scheduled' if publish_at is not None else 'uploaded'
+        record['status']='scheduled' if job_at is not None else 'uploaded'
         sha=journal_put(ledger,sha)
-        print(('Scheduled for '+youtube_time(publish_at)+' ' if publish_at is not None else 'Published ')+job['channel']+': '+row['url'],flush=True)
+        print(('Scheduled for '+youtube_time(job_at)+' ' if job_at is not None else 'Published ')+job['channel']+': '+row['url'],flush=True)
     if deferred:
         reason=next((x for x in deferred if x in {'provider_quota','production_day_closed'}),deferred[0])
         record.update(status='narration_budget_deferred',

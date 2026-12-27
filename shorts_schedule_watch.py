@@ -11,7 +11,7 @@ from shorts_reservation_gate import VERIFIED, read_result
 KST = ZoneInfo("Asia/Seoul")
 CHANNELS = {
     "ojirap": ("Daily Shorts", ".github/workflows/shorts.yml",
-               (dt.time(9,13), dt.time(13,37), dt.time(16,17), dt.time(18,47), dt.time(20,17), dt.time(21,3)), "08:00", 2),
+               (dt.time(9,13), dt.time(13,37), dt.time(16,17), dt.time(18,47), dt.time(20,17), dt.time(21,3)), "08:00/18:00", 2),
     "kitchen": ("World Kitchen daily", ".github/workflows/world-kitchen.yml",
                 (dt.time(9,23), dt.time(12,7), dt.time(16,7), dt.time(19,7), dt.time(21,7)), "19:00", 1),
 }
