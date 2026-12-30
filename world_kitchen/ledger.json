@@ -264,5 +264,15 @@
     "verified_upload_status": "processed",
     "url": "https://www.youtube.com/shorts/p04NWe-SYz8",
     "publish_at": "2026-12-30T19:00:00+09:00"
+  },
+  "2026-12-31": {
+    "status": "found_existing",
+    "video_id": "o1tM9Y4r-XU",
+    "code": "WK-20261231",
+    "verified_publish_at": "2026-12-31T10:00:00Z",
+    "verified_privacy_status": "private",
+    "verified_upload_status": "processed",
+    "url": "https://www.youtube.com/shorts/o1tM9Y4r-XU",
+    "publish_at": "2026-12-31T19:00:00+09:00"
   }
 }
