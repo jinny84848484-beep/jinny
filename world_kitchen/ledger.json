@@ -274,5 +274,15 @@
     "verified_upload_status": "processed",
     "url": "https://www.youtube.com/shorts/o1tM9Y4r-XU",
     "publish_at": "2026-12-31T19:00:00+09:00"
+  },
+  "2027-01-01": {
+    "status": "found_existing",
+    "video_id": "xs8Ai_WpfV8",
+    "code": "WK-20270101",
+    "verified_publish_at": "2027-01-01T10:00:00Z",
+    "verified_privacy_status": "private",
+    "verified_upload_status": "processed",
+    "url": "https://www.youtube.com/shorts/xs8Ai_WpfV8",
+    "publish_at": "2027-01-01T19:00:00+09:00"
   }
 }
